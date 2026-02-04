@@ -1,0 +1,8 @@
+{
+	"SourceFiles": [
+		"E:\\UEPro\\GenSongSimulationSystem\\GSSimulationSystem\\Source\\GSSimulationSystem\\GSSimulationSystem.Build.cs",
+		"E:\\UEPro\\GenSongSimulationSystem\\GSSimulationSystem\\Source\\GSSimulationSystem.Target.cs",
+		"E:\\UEPro\\GenSongSimulationSystem\\GSSimulationSystem\\Source\\GSSimulationSystemEditor.Target.cs"
+	],
+	"EngineVersion": "5.4.4"
+}

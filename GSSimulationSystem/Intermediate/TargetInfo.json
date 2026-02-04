@@ -1,0 +1,14 @@
+{
+	"Targets": [
+		{
+			"Name": "GSSimulationSystem",
+			"Path": "..\\Source\\GSSimulationSystem.Target.cs",
+			"Type": "Game"
+		},
+		{
+			"Name": "GSSimulationSystemEditor",
+			"Path": "..\\Source\\GSSimulationSystemEditor.Target.cs",
+			"Type": "Editor"
+		}
+	]
+}

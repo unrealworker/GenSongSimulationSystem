@@ -1,0 +1,14 @@
+{
+    "Version": "1.2",
+    "Data": {
+        "Source": "e:\\uepro\\gensongsimulationsystem\\gssimulationsystem\\source\\gssimulationsystem\\gssimulationsystem.cpp",
+        "ProvidedModule": "",
+        "PCH": "e:\\uepro\\gensongsimulationsystem\\gssimulationsystem\\intermediate\\build\\win64\\x64\\gssimulationsystemeditor\\development\\unrealed\\sharedpch.unrealed.project.valapi.cpp20.h.pch",
+        "Includes": [
+            "e:\\uepro\\gensongsimulationsystem\\gssimulationsystem\\intermediate\\build\\win64\\x64\\unrealeditor\\development\\gssimulationsystem\\definitions.gssimulationsystem.h",
+            "e:\\uepro\\gensongsimulationsystem\\gssimulationsystem\\source\\gssimulationsystem\\gssimulationsystem.h"
+        ],
+        "ImportedModules": [],
+        "ImportedHeaderUnits": []
+    }
+}
