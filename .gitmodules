@@ -1,0 +1,7 @@
+[submodule "Plugins/SmartWarehousePlatform"]
+  path = Plugins/SmartWarehousePlatform
+url = https://git.integencloud.com/shaohuaxing/SmartWarehousePlatform.git
+
+[submodule "Plugins/SmartAGVPlatform"]
+  path = Plugins/SmartAGVPlatform
+url = https://git.integencloud.com/shaohuaxing/SmartAGVPlatform.git
