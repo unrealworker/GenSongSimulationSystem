@@ -160,29 +160,38 @@ void UFileBlueprintFunctionLibrary::FStringToBytes(const FString& InString, TArr
 	FMemory::Memcpy(OutBytes.GetData(), Converter.Get(), ByteLen);
 }
 
-bool UFileBlueprintFunctionLibrary::CreateMultipartFileRequest(const FString& FilePath, TArray<uint8>& OutBytes, FString& OutContentType)
+bool UFileBlueprintFunctionLibrary::CreateMultipartFileRequest(const FString& FilePath, const FString& ProjectName,
+	TArray<uint8>& OutBytes, FString& OutContentType)
 {
 	TArray<uint8> FileData;
 	if (!FFileHelper::LoadFileToArray(FileData, *FilePath))
 		return false;
-	//自定义的Boundary
+
 	const FString Boundary = "UE5FormBoundary";
 	const FString Filename = FPaths::GetCleanFilename(FilePath);
 
-	// 构建表单
+	// 1. 构建完整 multipart 表单（先文本字段，再文件字段，和 CURL 一致）
 	FString FormData;
+
+	// 2 先加 projectName 文本字段
 	FormData += FString::Printf(TEXT("--%s\r\n"), *Boundary);
-	FormData += FString::Printf(TEXT("Content-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"), *Filename);
+	FormData += FString::Printf(TEXT("Content-Disposition: form-data; name=\"projectName\"\r\n\r\n%s\r\n"), *ProjectName);
+
+	// 3 再加 mapFile 文件字段
+	FormData += FString::Printf(TEXT("--%s\r\n"), *Boundary);
+	FormData += FString::Printf(TEXT("Content-Disposition: form-data; name=\"mapFile\"; filename=\"%s\"\r\n"), *Filename);
 	FormData += TEXT("Content-Type: application/json\r\n\r\n");
 
-	FString EndData = FString::Printf(TEXT("\r\n--%s--\r\n"), *Boundary);
+	// 4 结束边界
+	const FString EndData = FString::Printf(TEXT("\r\n--%s--\r\n"), *Boundary);
 
-	// 拼接字节流
+	// 4. 拼接成最终字节流（严格 UTF-8 + \r\n 换行）
 	OutBytes.Empty();
 	OutBytes.Append(reinterpret_cast<const uint8*>(TCHAR_TO_UTF8(*FormData)), FormData.Len());
 	OutBytes.Append(FileData);
 	OutBytes.Append(reinterpret_cast<const uint8*>(TCHAR_TO_UTF8(*EndData)), EndData.Len());
 
+	// 5. 输出 Content-Type（带 boundary）
 	OutContentType = FString::Printf(TEXT("multipart/form-data; boundary=%s"), *Boundary);
 	return true;
 }

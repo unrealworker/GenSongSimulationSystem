@@ -28,5 +28,5 @@ public:
 	
 	//Http 构建表单类型请求
 	UFUNCTION(BlueprintCallable, Category = "HTTP")
-	static bool CreateMultipartFileRequest(const FString& FilePath,TArray<uint8>& OutBytes,FString& OutContentType);
+	static bool CreateMultipartFileRequest(const FString& FilePath,const FString& ProjectName,TArray<uint8>& OutBytes,FString& OutContentType);
 };
