@@ -24,9 +24,12 @@ namespace
             return false;
         }
 
-        return ReferencedObject->GetOuter() == SourceOwner
-            || ReferencedObject->HasAnyFlags(RF_DefaultSubObject)
-            || ReferencedObject->GetClass()->HasAnyClassFlags(CLASS_EditInlineNew);
+        if (ReferencedObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_DefaultSubObject))
+        {
+            return false;
+        }
+
+        return ReferencedObject->GetOuter() == SourceOwner;
     }
 
     static UObject* DuplicateReferencedObject(
@@ -123,7 +126,7 @@ namespace
         return NewObject;
     }
 
-    static void DuplicateNestedRuntimeObjects(const AActor* OriginalActor, AActor* NewActor)
+    static void DuplicateNestedRuntimeObjects(AActor* OriginalActor, AActor* NewActor)
     {
         if (!IsValid(OriginalActor) || !IsValid(NewActor))
         {
@@ -133,7 +136,7 @@ namespace
         TMap<const UObject*, UObject*> DuplicatedObjectMap;
         DuplicatedObjectMap.Add(OriginalActor, NewActor);
 
-        DuplicateInstancedObjectProperties(const_cast<AActor*>(OriginalActor), NewActor, DuplicatedObjectMap);
+        DuplicateInstancedObjectProperties(OriginalActor, NewActor, DuplicatedObjectMap);
 
         TArray<UActorComponent*> OriginalComponents;
         OriginalActor->GetComponents(OriginalComponents);
@@ -168,67 +171,6 @@ namespace
         }
     }
 
-    static void DuplicateRuntimeMaterials(const AActor* OriginalActor, AActor* NewActor)
-    {
-        if (!IsValid(OriginalActor) || !IsValid(NewActor))
-        {
-            return;
-        }
-
-        TArray<UMeshComponent*> OriginalMeshComponents;
-        OriginalActor->GetComponents<UMeshComponent>(OriginalMeshComponents);
-
-        TArray<UMeshComponent*> NewMeshComponents;
-        NewActor->GetComponents<UMeshComponent>(NewMeshComponents);
-
-        TMap<FName, UMeshComponent*> NewMeshByName;
-        for (UMeshComponent* NewMeshComponent : NewMeshComponents)
-        {
-            if (IsValid(NewMeshComponent))
-            {
-                NewMeshByName.Add(NewMeshComponent->GetFName(), NewMeshComponent);
-            }
-        }
-
-        for (UMeshComponent* OriginalMeshComponent : OriginalMeshComponents)
-        {
-            if (!IsValid(OriginalMeshComponent))
-            {
-                continue;
-            }
-
-            UMeshComponent* const* FoundNewMeshComponent = NewMeshByName.Find(OriginalMeshComponent->GetFName());
-            if (FoundNewMeshComponent == nullptr || !IsValid(*FoundNewMeshComponent))
-            {
-                continue;
-            }
-
-            UMeshComponent* NewMeshComponent = *FoundNewMeshComponent;
-            const int32 MaterialCount = OriginalMeshComponent->GetNumMaterials();
-            for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
-            {
-                UMaterialInterface* OriginalMaterial = OriginalMeshComponent->GetMaterial(MaterialIndex);
-                if (!IsValid(OriginalMaterial))
-                {
-                    continue;
-                }
-
-                if (UMaterialInstanceDynamic* OriginalMID = Cast<UMaterialInstanceDynamic>(OriginalMaterial))
-                {
-                    UMaterialInstanceDynamic* NewMID =
-                        DuplicateObject<UMaterialInstanceDynamic>(OriginalMID, NewMeshComponent);
-                    if (IsValid(NewMID))
-                    {
-                        NewMeshComponent->SetMaterial(MaterialIndex, NewMID);
-                    }
-                }
-                else
-                {
-                    NewMeshComponent->SetMaterial(MaterialIndex, OriginalMaterial);
-                }
-            }
-        }
-    }
 }
 
 AActor* UGSSS_FunctionLibrary::DuplicateActorRuntime(
@@ -251,6 +193,7 @@ AActor* UGSSS_FunctionLibrary::DuplicateActorRuntime(
     SpawnParameters.Template = OriginalActor;
     SpawnParameters.OverrideLevel = OriginalActor->GetLevel();
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    SpawnParameters.bDeferConstruction = true;
     SpawnParameters.Name = MakeUniqueObjectName(
         OriginalActor->GetLevel(),
         OriginalActor->GetClass(),
@@ -262,7 +205,7 @@ AActor* UGSSS_FunctionLibrary::DuplicateActorRuntime(
 
     AActor* NewActor = World->SpawnActor<AActor>(
         OriginalActor->GetClass(),
-        FTransform::Identity,
+        FinalTransform,
         SpawnParameters);
 
     if (!IsValid(NewActor))
@@ -271,7 +214,6 @@ AActor* UGSSS_FunctionLibrary::DuplicateActorRuntime(
     }
 
     DuplicateNestedRuntimeObjects(OriginalActor, NewActor);
-    DuplicateRuntimeMaterials(OriginalActor, NewActor);
-    NewActor->SetActorTransform(FinalTransform);
+    NewActor->FinishSpawning(FinalTransform, false);
     return NewActor;
 }
