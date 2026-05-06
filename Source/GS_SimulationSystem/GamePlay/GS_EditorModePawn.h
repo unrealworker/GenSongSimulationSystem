@@ -71,6 +71,6 @@ protected:
 private:
 	FVector MovementInput;
 	float CurrentForwardSpeed;
-	float CurrentRightSpeed;
+	float CurrentRightSpeed; 
 	float CurrentUpSpeed;
 };
