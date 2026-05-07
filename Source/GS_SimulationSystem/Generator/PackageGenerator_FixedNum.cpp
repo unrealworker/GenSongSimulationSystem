@@ -1,0 +1,208 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "PackageGenerator_FixedNum.h"
+
+#include "TimerManager.h"
+
+void APackageGenerator_FixedNum::InitGenerator(
+	int32 MaxPakNumber,
+	int32 NowPakNumber,
+	float TimeInterval,
+	int32 IncreaseCount)
+{
+	const int32 SanitizedMaxPackageNumber = FMath::Max(MaxPakNumber, 0);
+
+	IncreaseIntervalSeconds = FMath::Max(TimeInterval, KINDA_SMALL_NUMBER);
+	IncreasePackageCount = FMath::Max(IncreaseCount, 0);
+	RemovedPackageCount = 0;
+
+	InitializeGeneratorState(
+		SanitizedMaxPackageNumber,
+		FMath::Clamp(NowPakNumber, 0, SanitizedMaxPackageNumber));
+}
+
+void APackageGenerator_FixedNum::AddPackage_Implementation(int32 Count)
+{
+	if (!bIsGeneratorInitialized || Count <= 0)
+	{
+		return;
+	}
+
+	SetNowPackageNumber(FMath::Clamp(NowPackageNumber + Count, 0, MaxPackageNumber));
+}
+
+void APackageGenerator_FixedNum::RemovePackage_Implementation(int32 Count)
+{
+	if (!bIsGeneratorInitialized || Count <= 0)
+	{
+		return;
+	}
+
+	const int32 PreviousPackageNumber = NowPackageNumber;
+	const int32 NextPackageNumber = FMath::Max(NowPackageNumber - Count, 0);
+
+	RemovedPackageCount += PreviousPackageNumber - NextPackageNumber;
+	SetNowPackageNumber(NextPackageNumber);
+}
+
+void APackageGenerator_FixedNum::HandleGeneratorInitialized()
+{
+	Super::HandleGeneratorInitialized();
+	UpdateIncreaseTimer();
+}
+
+void APackageGenerator_FixedNum::HandlePackageCountChanged()
+{
+	Super::HandlePackageCountChanged();
+	UpdateCompletionTimer();
+	UpdateIncreaseTimer();
+	UpdateOverflowTimer();
+}
+
+void APackageGenerator_FixedNum::HandleTimeDilationScaleChanged()
+{
+	Super::HandleTimeDilationScaleChanged();
+	UpdateIncreaseTimer();
+}
+
+void APackageGenerator_FixedNum::BeginPlay()
+{
+	Super::BeginPlay();
+
+	UpdateCompletionTimer();
+	UpdateIncreaseTimer();
+	UpdateOverflowTimer();
+}
+
+void APackageGenerator_FixedNum::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (GetWorld())
+	{
+		GetWorldTimerManager().ClearTimer(CompletionEventTimerHandle);
+		GetWorldTimerManager().ClearTimer(IncreaseTimerHandle);
+		GetWorldTimerManager().ClearTimer(OverflowEventTimerHandle);
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void APackageGenerator_FixedNum::UpdateCompletionTimer()
+{
+	if (!bIsGeneratorInitialized || !GetWorld())
+	{
+		return;
+	}
+
+	if (NowPackageNumber == 0)
+	{
+		if (!GetWorldTimerManager().IsTimerActive(CompletionEventTimerHandle))
+		{
+			GetWorldTimerManager().SetTimer(
+				CompletionEventTimerHandle,
+				this,
+				&APackageGenerator_FixedNum::BroadcastCompletionIfEmpty,
+				1.0f,
+				true);
+		}
+
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(CompletionEventTimerHandle);
+}
+
+void APackageGenerator_FixedNum::UpdateIncreaseTimer()
+{
+	if (!bIsGeneratorInitialized || !GetWorld())
+	{
+		return;
+	}
+
+	if (TimeDilationScale <= 0.0f || IncreasePackageCount <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(IncreaseTimerHandle);
+		return;
+	}
+
+	if (NowPackageNumber < MaxPackageNumber)
+	{
+		const float ActualIntervalSeconds = IncreaseIntervalSeconds / TimeDilationScale;
+
+		//时间间隔或时间系数改变，刷新计时器
+		if (!GetWorldTimerManager().IsTimerActive(IncreaseTimerHandle) ||
+			!FMath::IsNearlyEqual(GetWorldTimerManager().GetTimerRate(IncreaseTimerHandle), ActualIntervalSeconds))
+		{
+			GetWorldTimerManager().ClearTimer(IncreaseTimerHandle);
+			GetWorldTimerManager().SetTimer(
+				IncreaseTimerHandle,
+				this,
+				&APackageGenerator_FixedNum::HandleIncreaseTimerTick,
+				ActualIntervalSeconds,
+				true);
+		}
+
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(IncreaseTimerHandle);
+}
+
+void APackageGenerator_FixedNum::UpdateOverflowTimer()
+{
+	if (!bIsGeneratorInitialized || !GetWorld())
+	{
+		return;
+	}
+
+	if (NowPackageNumber >= MaxPackageNumber)
+	{
+		if (!GetWorldTimerManager().IsTimerActive(OverflowEventTimerHandle))
+		{
+			GetWorldTimerManager().SetTimer(
+				OverflowEventTimerHandle,
+				this,
+				&APackageGenerator_FixedNum::BroadcastOverflowIfFull,
+				1.0f,
+				true);
+		}
+
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(OverflowEventTimerHandle);
+}
+
+void APackageGenerator_FixedNum::HandleIncreaseTimerTick()
+{
+	if (NowPackageNumber >= MaxPackageNumber)
+	{
+		GetWorldTimerManager().ClearTimer(IncreaseTimerHandle);
+		UpdateOverflowTimer();
+		return;
+	}
+
+	AddPackage(IncreasePackageCount);
+}
+
+void APackageGenerator_FixedNum::BroadcastCompletionIfEmpty()
+{
+	if (NowPackageNumber != 0)
+	{
+		GetWorldTimerManager().ClearTimer(CompletionEventTimerHandle);
+		return;
+	}
+
+	BroadcastGeneratorFinished(RemovedPackageCount);
+}
+
+void APackageGenerator_FixedNum::BroadcastOverflowIfFull()
+{
+	if (NowPackageNumber < MaxPackageNumber)
+	{
+		GetWorldTimerManager().ClearTimer(OverflowEventTimerHandle);
+		return;
+	}
+
+	OnPackageOverflow.Broadcast();
+}
