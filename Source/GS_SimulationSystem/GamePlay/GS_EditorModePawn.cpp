@@ -5,6 +5,8 @@
 #include "Camera/CameraComponent.h"
 #include "Components/SphereComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMathLibrary.h"
 
 AGS_EditorModePawn::AGS_EditorModePawn()
 {
@@ -51,15 +53,15 @@ void AGS_EditorModePawn::Tick(float DeltaTime)
 	CurrentForwardSpeed = MovementInput.X * MoveSpeed;
 	CurrentRightSpeed = MovementInput.Y * MoveSpeed;
 	CurrentUpSpeed = MovementInput.Z * MoveSpeed;
-
-	const FVector LocalOffset(CurrentForwardSpeed * DeltaTime, CurrentRightSpeed * DeltaTime, 0.0f);
-	const FVector WorldOffset(0.0f, 0.0f, CurrentUpSpeed * DeltaTime);
-
-	if (!LocalOffset.IsNearlyZero())
-	{
-		AddActorLocalOffset(LocalOffset, true);
-	}
-
+	const FRotator CameraRotation = UGameplayStatics::GetPlayerCameraManager(this,0)->GetCameraRotation();
+	const FVector WorldOffsetDirection = UKismetMathLibrary::Normal(
+	UKismetMathLibrary::GetForwardVector(CameraRotation)*CurrentForwardSpeed
+	+ UKismetMathLibrary::GetRightVector(CameraRotation)*CurrentRightSpeed
+	+ FVector(0.0f, 0.0f, CurrentUpSpeed)
+	);
+	
+	const FVector WorldOffset = WorldOffsetDirection * MoveSpeed * DeltaTime;
+	
 	if (!WorldOffset.IsNearlyZero())
 	{
 		AddActorWorldOffset(WorldOffset, true);
@@ -73,21 +75,25 @@ void AGS_EditorModePawn::Tick(float DeltaTime)
 
 void AGS_EditorModePawn::MoveForwardBackward(float AxisValue)
 {
+	if (!bIsCanMove) return;
 	MovementInput.X = FMath::Clamp(AxisValue, -1.0f, 1.0f);
 }
 
 void AGS_EditorModePawn::MoveRightLeft(float AxisValue)
 {
+	if (!bIsCanMove) return;
 	MovementInput.Y = FMath::Clamp(AxisValue, -1.0f, 1.0f);
 }
 
 void AGS_EditorModePawn::MoveUpDown(float AxisValue)
 {
+	if (!bIsCanMove) return;
 	MovementInput.Z = FMath::Clamp(AxisValue, -1.0f, 1.0f);
 }
 
 void AGS_EditorModePawn::SetMoveSpeed(float NewMoveSpeed)
 {
+	if (!bIsCanMove) return;
 	const float RequestedMinSpeed = FMath::Min(MinMoveSpeed, MaxMoveSpeed);
 	const float RequestedMaxSpeed = FMath::Max(MinMoveSpeed, MaxMoveSpeed);
 	const float SafeMinSpeed = FMath::Max(0.0f, RequestedMinSpeed);
@@ -97,6 +103,7 @@ void AGS_EditorModePawn::SetMoveSpeed(float NewMoveSpeed)
 
 void AGS_EditorModePawn::RotateYaw(float AxisValue)
 {
+	if (!bIsCanMove) return;
 	if (FMath::IsNearlyZero(AxisValue))
 	{
 		return;
@@ -109,6 +116,7 @@ void AGS_EditorModePawn::RotateYaw(float AxisValue)
 
 void AGS_EditorModePawn::RotatePitch(float AxisValue)
 {
+	if (!bIsCanMove) return;
 	if (!SpringArm || FMath::IsNearlyZero(AxisValue))
 	{
 		return;

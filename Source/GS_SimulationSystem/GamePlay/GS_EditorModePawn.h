@@ -67,6 +67,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GS|Editor Mode Pawn|Rotation", meta = (ClampMin = "-89.0", ClampMax = "89.0", UIMin = "-89.0", UIMax = "89.0"))
 	float MaxPitchAngle;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GS|Editor Mode Pawn|Movement")
+	bool bIsCanMove;
 
 private:
 	FVector MovementInput;
