@@ -38,6 +38,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Rotation")
 	void RotatePitch(float AxisValue);
 
+	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors"))
+	void FocusActorsInView(const TArray<AActor*>& Actors, float PaddingScale = 2.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors"))
+	void FocusActorsInViewSmooth(const TArray<AActor*>& Actors, float PaddingScale = 2.0f, float InterpSpeed = 8.0f);
+	
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -72,8 +79,15 @@ protected:
 	bool bIsCanMove;
 
 private:
+	bool TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const;
+	void UpdateFocusInterpolation(float DeltaTime);
+
 	FVector MovementInput;
 	float CurrentForwardSpeed;
 	float CurrentRightSpeed; 
 	float CurrentUpSpeed;
+	bool bIsFocusInterpolating;
+	FVector FocusTargetPawnLocation;
+	FRotator FocusTargetSpringArmRotation;
+	float FocusInterpolationSpeed;
 };
