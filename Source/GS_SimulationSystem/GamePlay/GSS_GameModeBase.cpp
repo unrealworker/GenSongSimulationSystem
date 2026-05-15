@@ -1,0 +1,38 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#include "GSS_GameModeBase.h"
+
+AGSS_GameModeBase::AGSS_GameModeBase()
+{
+	LanguageComponent = CreateDefaultSubobject<ULanguageComponent>(TEXT("LanguageComponent"));
+}
+
+bool AGSS_GameModeBase::SetLanguage(EGSS_LanguageType NewLanguage)
+{
+	return LanguageComponent != nullptr ? LanguageComponent->SetLanguage(NewLanguage) : false;
+}
+
+EGSS_LanguageType AGSS_GameModeBase::GetLanguage() const
+{
+	return LanguageComponent != nullptr ? LanguageComponent->GetLanguage() : EGSS_LanguageType::Chinese;
+}
+
+FString AGSS_GameModeBase::GetTranslate(const FString& ChineseText, EGSS_LanguageType TargetLanguage) const
+{
+	return LanguageComponent != nullptr ? LanguageComponent->GetTranslate(ChineseText, TargetLanguage) : ChineseText;
+}
+
+FString AGSS_GameModeBase::Translate(const FString& ChineseText) const
+{
+	return LanguageComponent != nullptr ? LanguageComponent->Translate(ChineseText) : ChineseText;
+}
+
+bool AGSS_GameModeBase::SaveLanguage() const
+{
+	return LanguageComponent != nullptr ? LanguageComponent->SaveLanguage() : false;
+}
+
+ULanguageComponent* AGSS_GameModeBase::GetLanguageComponent() const
+{
+	return LanguageComponent;
+}

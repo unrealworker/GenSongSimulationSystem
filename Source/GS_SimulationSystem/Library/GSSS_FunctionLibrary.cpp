@@ -2,8 +2,11 @@
 
 
 #include "../Library/GSSS_FunctionLibrary.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "Components/ActorComponent.h"
 #include "Components/MeshComponent.h"
+#include "../GamePlay/GSS_GameModeBase.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/UnrealType.h"
@@ -115,6 +118,18 @@ namespace
             return *ExistingObject;
         }
 
+        UObject* ExistingOwnedObject = StaticFindObjectFast(
+            UObject::StaticClass(),
+            NewOwner,
+            ReferencedObject->GetFName(),
+            false);
+        if (IsValid(ExistingOwnedObject) && ExistingOwnedObject->GetClass() == ReferencedObject->GetClass())
+        {
+            DuplicatedObjectMap.Add(ReferencedObject, ExistingOwnedObject);
+            DuplicateInstancedObjectProperties(ReferencedObject, ExistingOwnedObject, DuplicatedObjectMap);
+            return ExistingOwnedObject;
+        }
+
         UObject* NewObject = DuplicateObject<UObject>(ReferencedObject, NewOwner);
         if (!IsValid(NewObject))
         {
@@ -216,4 +231,59 @@ AActor* UGSSS_FunctionLibrary::DuplicateActorRuntime(
     DuplicateNestedRuntimeObjects(OriginalActor, NewActor);
     NewActor->FinishSpawning(FinalTransform, false);
     return NewActor;
+}
+
+namespace
+{
+    static UWorld* GetActiveGameWorld()
+    {
+        if (GEngine == nullptr)
+        {
+            return nullptr;
+        }
+
+        for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+        {
+            if (WorldContext.WorldType == EWorldType::Game || WorldContext.WorldType == EWorldType::PIE)
+            {
+                return WorldContext.World();
+            }
+        }
+
+        return nullptr;
+    }
+}
+
+FString UGSSS_FunctionLibrary::Translate(const FString& ChineseText)
+{
+    UWorld* World = GetActiveGameWorld();
+    if (!IsValid(World))
+    {
+        return ChineseText;
+    }
+
+    const AGSS_GameModeBase* LanguageGameMode = Cast<AGSS_GameModeBase>(World->GetAuthGameMode());
+    if (!IsValid(LanguageGameMode))
+    {
+        return ChineseText;
+    }
+
+    return LanguageGameMode->Translate(ChineseText);
+}
+
+EGSS_LanguageType UGSSS_FunctionLibrary::GetLanguage()
+{
+    UWorld* World = GetActiveGameWorld();
+    if (!IsValid(World))
+    {
+        return EGSS_LanguageType::Chinese;
+    }
+
+    const AGSS_GameModeBase* LanguageGameMode = Cast<AGSS_GameModeBase>(World->GetAuthGameMode());
+    if (!IsValid(LanguageGameMode))
+    {
+        return EGSS_LanguageType::Chinese;
+    }
+
+    return LanguageGameMode->GetLanguage();
 }

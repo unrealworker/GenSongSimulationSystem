@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "../Components/LanguageComponent.h"
 #include "Engine/DataTable.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GSSS_FunctionLibrary.generated.h"
@@ -22,4 +23,10 @@ public:
         AActor* OriginalActor,
         const FTransform& SpawnTransform,
         bool bUseOverrideTransform = false);
+
+    UFUNCTION(BlueprintPure, Category = "GS|Language")
+    static FString Translate(const FString& ChineseText);
+
+    UFUNCTION(BlueprintPure, Category = "GS|Language")
+    static EGSS_LanguageType GetLanguage();
 };
