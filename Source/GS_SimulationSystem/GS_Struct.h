@@ -29,3 +29,24 @@ struct GS_SIMULATIONSYSTEM_API FGSS_RuntimeEditorActorData : public FTableRowBas
 	TSubclassOf<AActor> EditorActorClass;
 	
 };
+
+//Runtime下，可编辑对象类别属性
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_ActorTypeMenuData : public FTableRowBase
+{
+	GENERATED_BODY()
+	//唯一ID,用于查找配置
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	int32 UniqueID = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	FName ActorName = "";
+	//所属类型
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	EGSS_EditorActorType ActorType;
+	//默认图标
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	UTexture2D* DefaultIcon = nullptr;
+	//选中图标
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	UTexture2D* SelectedIcon = nullptr;
+};

@@ -1,11 +1,9 @@
-"Chinese","English","French"
-"你好","Hello","Bonjour"
-"开始游戏","Start Game","Demarrer le jeu"
-"结束游戏","Exit Game","Quitter le jeu"
-"设置","Settings","Parametres"
-"语言","Language","Langue"
-"继续","Continue","Continuer"
-"保存","Save","Sauvegarder"
-"读取","Load","Charger"
-"你好,世界","Hello, World","Bonjour, le monde"
-"他说""你好""","He said ""Hello""","Il a dit ""Bonjour"""
+﻿Chinese,English,French
+你好,Hello,Bonjour
+开始游戏,Start Game,Demarrer le jeu
+结束游戏,Exit Game,Quitter le jeu
+设置,Settings,Parametres
+语言,Language,Langue
+继续,Continue,Continuer
+保存,Save,Sauvegarder
+读取,Load,Charger
