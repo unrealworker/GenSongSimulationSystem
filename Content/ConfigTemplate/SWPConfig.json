@@ -1,0 +1,27 @@
+{
+	"SWPTaskController":
+	{
+		"TimeSpace": 1,
+		"Overtime": 3600,
+		"PakScale": 1,
+		"PakRadius": 75,
+		"SC_ColumnOffset": -1
+	},
+	"SWP_HTTPController":
+	{
+		"HttpPakColumnOffset": 0,
+		"HttpPakLayerOffset": 0
+	},
+	"SWPDebug":
+	{
+		"bUseLocalWebSocket": false,
+		"bDebug1": false,
+		"bDebug2": false,
+		"bDebug3": false,
+		"bDebug4": false,
+		"bDebug5": false,
+		"bDebug6": false,
+		"bDebug7": false,
+		"bDebug8": false
+	}
+}
