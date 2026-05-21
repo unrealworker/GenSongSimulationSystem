@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GS_Struct.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "FileBlueprintFunctionLibrary.generated.h"
 
@@ -16,8 +17,9 @@ class GS_SIMULATIONSYSTEM_API UFileBlueprintFunctionLibrary : public UBlueprintF
 
 public:
 	// 打开文件选择窗口，Opens a native Windows file picker dialog at runtime.
+	// FileTypes 用于过滤文件类型，使用 ';'、'|' 或 ',' 分隔多个格式。
 	UFUNCTION(BlueprintCallable, Category = "File Dialog")
-	static bool OpenFileDialog(const FString& DialogTitle, const FString& DefaultPath, const FString& FileType, FString& OutFilePath);
+	static bool OpenFileDialog(const FString& DialogTitle, const FString& DefaultPath, const FString& FileTypes, FString& OutFilePath);
 
 	// 获取文件大小，Gets file size. Returns false if file does not exist.
 	UFUNCTION(BlueprintCallable, Category = "File")
@@ -25,8 +27,32 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "File")
 	static void FStringToBytes(const FString& InString, TArray<uint8>& OutBytes);
+
+	// 由图片字节创建可保存的图片数据结构。
+	UFUNCTION(BlueprintPure, Category = "File|Image")
+	static FGSS_SavedImageData CreateSavedImageDataFromTexture(UTexture2D* Texture, const FString& Format = TEXT("PNG"));
+
+	// 从图片字节数据重建运行时纹理。
+	UFUNCTION(BlueprintCallable, Category = "File|Image")
+	static UTexture2D* TextureFromSavedImageData(const FGSS_SavedImageData& SavedImageData);
+
+	// 保存编辑对象存储数据到本地 Saved/SaveGames 目录。
+	UFUNCTION(BlueprintCallable, Category = "File|Save")
+	static bool SaveSavedMessageList(const FGSS_SavedMessageList& SavedMessageList, const FString& SlotName, int32 UserIndex);
+
+	// 从本地 Saved/SaveGames 目录读取编辑对象存储数据。
+	UFUNCTION(BlueprintCallable, Category = "File|Save")
+	static bool LoadSavedMessageList(const FString& SlotName, int32 UserIndex, FGSS_SavedMessageList& OutSavedMessageList);
+
+	// 获取编辑对象存储数据默认保存路径。
+	UFUNCTION(BlueprintPure, Category = "File|Save")
+	static FString GetSavedMessageListPath(const FString& SlotName);
+
+	// 获取 Saved/SaveGames 目录下的全部 .sav 文件完整路径。
+	UFUNCTION(BlueprintPure, Category = "File|Save")
+	static TArray<FString> GetAllSavedMessageListFiles();
 	
 	//Http 构建表单类型请求
 	UFUNCTION(BlueprintCallable, Category = "HTTP")
-	static bool CreateMultipartFileRequest(const FString& FilePath,const FString& ProjectName,TArray<uint8>& OutBytes,FString& OutContentType);
+	static bool CreateMultipartFileRequest(const FString& FilePath, const FString& ProjectName, TArray<uint8>& OutBytes, FString& OutContentType);
 };

@@ -5,6 +5,8 @@
 #include "GS_Enum.h"
 #include "GS_Struct.generated.h"
 
+//*********编辑对象相关结构***************************************************************************//
+#pragma region EditorActorStruct
 //Runtime下，可编辑对象属性
 USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_RuntimeEditorActorData : public FTableRowBase
@@ -13,6 +15,9 @@ struct GS_SIMULATIONSYSTEM_API FGSS_RuntimeEditorActorData : public FTableRowBas
 	//唯一ID,用于查找配置
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	int32 UniqueID = 0;
+	//CodeID,用于AGV模型数据匹配
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	FString CodeID = "";
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	FName ActorName = "";
 	//所属类型
@@ -50,3 +55,57 @@ struct GS_SIMULATIONSYSTEM_API FGSS_ActorTypeMenuData : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	UTexture2D* SelectedIcon = nullptr;
 };
+# pragma endregion
+
+//*********存储信息数据结构***************************************************************************//
+#pragma region SavedMessageStructs
+
+//建筑存储数据信息
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessage_EditorActor
+{
+	GENERATED_BODY()
+	//唯一ID，用于场景按钮索引等
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	FString UniqueID_UnixTime;
+	//类型唯一ID,用于查找配置类型
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	int32 TypeUniqueID = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	FTransform Transform = FTransform::Identity;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	TMap<FString,FString> CustomMessage;
+};
+
+//图片存储数据信息
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_SavedImageData
+{
+	GENERATED_BODY()
+	//图片格式，例如 PNG、JPG
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedImageData")
+	FString Format = TEXT("PNG");
+	//压缩后的图片字节数据
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<uint8> ImageBytes;
+};
+
+//编辑对象存储数据列表
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessageList
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
+	FString SceneName;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
+	int64 SavedTimeUnix;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
+	FGSS_SavedImageData SavedIcon; 
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
+	TArray<FGSS_SavedMessage_EditorActor> EditorActorList;
+	
+};
+#pragma endregion

@@ -10,7 +10,7 @@ public class GS_SimulationSystem : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ImageWrapper" });
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
