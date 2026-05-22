@@ -32,7 +32,9 @@ struct GS_SIMULATIONSYSTEM_API FGSS_RuntimeEditorActorData : public FTableRowBas
 	//编辑对象的类
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	TSubclassOf<AActor> EditorActorClass;
-	
+	//是否显示在编辑菜单
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
+	bool bIsInEditorMenu = true;
 };
 
 //Runtime下，可编辑对象类别属性
@@ -65,9 +67,6 @@ USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessage_EditorActor
 {
 	GENERATED_BODY()
-	//唯一ID，用于场景按钮索引等
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
-	FString UniqueID_UnixTime;
 	//类型唯一ID,用于查找配置类型
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	int32 TypeUniqueID = 0;

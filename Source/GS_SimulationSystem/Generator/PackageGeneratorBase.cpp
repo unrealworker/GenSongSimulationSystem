@@ -10,12 +10,16 @@ APackageGeneratorBase::APackageGeneratorBase()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
-void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, int32 InNowPackageNumber)
+void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, int32 InNowPackageNumber, int32 InPalletType)
 {
 	bIsGeneratorInitialized = true;
 	ElapsedSimulatedTimeSeconds = 0.0f;
 	MaxPackageNumber = InMaxPackageNumber;
 	NowPackageNumber = InNowPackageNumber;
+	ExpectantPackageNumber = InNowPackageNumber;
+	PalletType = InPalletType;
+	PackageTaskPool.Empty();
+	NextPackageTaskKey = 0;
 
 	HandleGeneratorInitialized();
 	HandlePackageCountChanged();
@@ -28,8 +32,25 @@ void APackageGeneratorBase::SetNowPackageNumber(int32 InNowPackageNumber)
 		return;
 	}
 
+	const int32 PreviousPackageNumber = NowPackageNumber;
+	NowPackageNumber = InNowPackageNumber;
+	const int32 ReservedPackageNumber = GetTotalTaskTransportPackageNumber();
+	ExpectantPackageNumber = FMath::Max(NowPackageNumber - ReservedPackageNumber, 0);
+	HandlePackageCountChanged();
+	BroadcastPackageNumberChanged(PreviousPackageNumber, NowPackageNumber);
+}
+
+void APackageGeneratorBase::SetNowPackageNumberAfterTaskExecution(int32 InNowPackageNumber)
+{
+	if (NowPackageNumber == InNowPackageNumber)
+	{
+		return;
+	}
+
+	const int32 PreviousPackageNumber = NowPackageNumber;
 	NowPackageNumber = InNowPackageNumber;
 	HandlePackageCountChanged();
+	BroadcastPackageNumberChanged(PreviousPackageNumber, NowPackageNumber);
 }
 
 void APackageGeneratorBase::SetTimeDilationScale(float NewTimeDilationScale)
@@ -46,6 +67,94 @@ int32 APackageGeneratorBase::GetMaxPackageNumber() const
 int32 APackageGeneratorBase::GetNowPackageNumber() const
 {
 	return NowPackageNumber;
+}
+
+int32 APackageGeneratorBase::GetStartPoint_Implementation() const
+{
+	return StartPoint;
+}
+
+int32 APackageGeneratorBase::GetExpectantPackageNumber() const
+{
+	return ExpectantPackageNumber;
+}
+
+TMap<int32, FPackageTransportTask> APackageGeneratorBase::GetPackageTaskPool() const
+{
+	return PackageTaskPool;
+}
+
+int32 APackageGeneratorBase::CreatePackageTask(int32 EndPoint, int32 TransportPackageNumber)
+{
+	if (!bIsGeneratorInitialized || TransportPackageNumber <= 0 || ExpectantPackageNumber < TransportPackageNumber)
+	{
+		return -1;
+	}
+
+	FPackageTransportTask NewTask;
+	NewTask.StartPoint = GetStartPoint();
+	NewTask.EndPoint = EndPoint;
+	NewTask.TransportPackageNumber = TransportPackageNumber;
+	NewTask.PalletType = PalletType;
+
+	const int32 TaskKey = NextPackageTaskKey++;
+	PackageTaskPool.Add(TaskKey, NewTask);
+	ExpectantPackageNumber -= TransportPackageNumber;
+
+	return TaskKey;
+}
+
+bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber)
+{
+	int32 MatchedTaskKey = INDEX_NONE;
+	FPackageTransportTask MatchedTask;
+	if (!MatchPackageTask(TransportPackageNumber, MatchedTaskKey, MatchedTask))
+	{
+		return false;
+	}
+
+	PackageTaskPool.Remove(MatchedTaskKey);
+	SetNowPackageNumberAfterTaskExecution(FMath::Max(NowPackageNumber - MatchedTask.TransportPackageNumber, 0));
+	HandlePackageTaskExecuted(MatchedTask);
+
+	return true;
+}
+
+bool APackageGeneratorBase::CancelPackageTask(int32 TaskKey)
+{
+	FPackageTransportTask RemovedTask;
+	if (!PackageTaskPool.RemoveAndCopyValue(TaskKey, RemovedTask))
+	{
+		return false;
+	}
+
+	ExpectantPackageNumber = FMath::Clamp(ExpectantPackageNumber + RemovedTask.TransportPackageNumber, 0, NowPackageNumber);
+	return true;
+}
+
+bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32& OutTaskKey, FPackageTransportTask& OutTask) const
+{
+	if (TransportPackageNumber <= 0)
+	{
+		return false;
+	}
+
+	TArray<int32> TaskKeys;
+	PackageTaskPool.GetKeys(TaskKeys);
+	TaskKeys.Sort();
+
+	for (const int32 TaskKey : TaskKeys)
+	{
+		const FPackageTransportTask* Task = PackageTaskPool.Find(TaskKey);
+		if (Task && Task->TransportPackageNumber == TransportPackageNumber)
+		{
+			OutTaskKey = TaskKey;
+			OutTask = *Task;
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool APackageGeneratorBase::IsGeneratorInitialized() const
@@ -73,6 +182,15 @@ void APackageGeneratorBase::HandlePackageCountChanged()
 {
 }
 
+void APackageGeneratorBase::BroadcastPackageNumberChanged(int32 PreviousPackageNumber, int32 CurrentPackageNumber)
+{
+	OnPackageNumberChanged.Broadcast(PreviousPackageNumber, CurrentPackageNumber);
+}
+
+void APackageGeneratorBase::HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask)
+{
+}
+
 void APackageGeneratorBase::HandleTimeDilationScaleChanged()
 {
 }
@@ -90,6 +208,17 @@ float APackageGeneratorBase::GetElapsedTimeSinceInitialized() const
 	}
 
 	return ElapsedSimulatedTimeSeconds;
+}
+
+int32 APackageGeneratorBase::GetTotalTaskTransportPackageNumber() const
+{
+	int32 TotalTaskTransportPackageNumber = 0;
+	for (const TPair<int32, FPackageTransportTask>& TaskPair : PackageTaskPool)
+	{
+		TotalTaskTransportPackageNumber += FMath::Max(TaskPair.Value.TransportPackageNumber, 0);
+	}
+
+	return TotalTaskTransportPackageNumber;
 }
 
 // Called every frame

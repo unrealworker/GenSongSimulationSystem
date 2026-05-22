@@ -15,7 +15,7 @@ public:
 	// 定时型生成器：货物总量无限，并统计减少的货物总数。
 	// 初始化该生成器的倒计时时长。
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
-	void InitGenerator(float DurationSeconds = 60.0f);
+	void InitGenerator(float DurationSeconds = 60.0f, int32 InPalletType = 1);
 
 	// 返回结束前累计减少的货物总数。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")

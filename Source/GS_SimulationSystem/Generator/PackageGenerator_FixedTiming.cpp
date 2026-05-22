@@ -5,13 +5,13 @@
 
 #include "TimerManager.h"
 
-void APackageGenerator_FixedTiming::InitGenerator(float DurationSeconds)
+void APackageGenerator_FixedTiming::InitGenerator(float DurationSeconds, int32 InPalletType)
 {
 	CountdownDurationSeconds = FMath::Max(DurationSeconds, 0.0f);
 	RemovedPackageCount = 0;
 	bHasFinished = false;
 
-	InitializeGeneratorState(0, 0);
+	InitializeGeneratorState(0, 0, InPalletType);
 }
 
 int32 APackageGenerator_FixedTiming::GetRemovedPackageCount() const

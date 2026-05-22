@@ -9,7 +9,8 @@ void APackageGenerator_FixedNum::InitGenerator(
 	int32 MaxPakNumber,
 	int32 NowPakNumber,
 	float TimeInterval,
-	int32 IncreaseCount)
+	int32 IncreaseCount,
+	int32 InPalletType)
 {
 	const int32 SanitizedMaxPackageNumber = FMath::Max(MaxPakNumber, 0);
 
@@ -19,7 +20,8 @@ void APackageGenerator_FixedNum::InitGenerator(
 
 	InitializeGeneratorState(
 		SanitizedMaxPackageNumber,
-		FMath::Clamp(NowPakNumber, 0, SanitizedMaxPackageNumber));
+		FMath::Clamp(NowPakNumber, 0, SanitizedMaxPackageNumber),
+		InPalletType);
 }
 
 void APackageGenerator_FixedNum::AddPackage_Implementation(int32 Count)
@@ -29,7 +31,14 @@ void APackageGenerator_FixedNum::AddPackage_Implementation(int32 Count)
 		return;
 	}
 
-	SetNowPackageNumber(FMath::Clamp(NowPackageNumber + Count, 0, MaxPackageNumber));
+	const int32 NextPackageNumber = FMath::Clamp(NowPackageNumber + Count, 0, MaxPackageNumber);
+	const int32 AddedPackageNumber = NextPackageNumber - NowPackageNumber;
+	if (AddedPackageNumber <= 0)
+	{
+		return;
+	}
+
+	SetNowPackageNumber(NextPackageNumber);
 }
 
 void APackageGenerator_FixedNum::RemovePackage_Implementation(int32 Count)
@@ -39,8 +48,14 @@ void APackageGenerator_FixedNum::RemovePackage_Implementation(int32 Count)
 		return;
 	}
 
+	const int32 RemovablePackageNumber = FMath::Min(Count, ExpectantPackageNumber);
+	if (RemovablePackageNumber <= 0)
+	{
+		return;
+	}
+
 	const int32 PreviousPackageNumber = NowPackageNumber;
-	const int32 NextPackageNumber = FMath::Max(NowPackageNumber - Count, 0);
+	const int32 NextPackageNumber = FMath::Max(NowPackageNumber - RemovablePackageNumber, 0);
 
 	RemovedPackageCount += PreviousPackageNumber - NextPackageNumber;
 	SetNowPackageNumber(NextPackageNumber);
@@ -58,6 +73,12 @@ void APackageGenerator_FixedNum::HandlePackageCountChanged()
 	UpdateCompletionTimer();
 	UpdateIncreaseTimer();
 	UpdateOverflowTimer();
+}
+
+void APackageGenerator_FixedNum::HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask)
+{
+	Super::HandlePackageTaskExecuted(ExecutedTask);
+	RemovedPackageCount += ExecutedTask.TransportPackageNumber;
 }
 
 void APackageGenerator_FixedNum::HandleTimeDilationScaleChanged()

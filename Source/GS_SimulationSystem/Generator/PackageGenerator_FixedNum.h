@@ -20,7 +20,8 @@ public:
 		int32 MaxPakNumber = 200,
 		int32 NowPakNumber = 200,
 		float TimeInterval = 0.0f,
-		int32 IncreaseCount = 0);
+		int32 IncreaseCount = 0,
+		int32 InPalletType = 1);
 
 	// 增加货物数量，最多不超过最大容量。
 	virtual void AddPackage_Implementation(int32 Count) override;
@@ -37,6 +38,7 @@ protected:
 	virtual void HandleGeneratorInitialized() override;
 	// 货物数量变化后刷新相关定时器。
 	virtual void HandlePackageCountChanged() override;
+	virtual void HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask) override;
 	// 时间缩放系数变化后重新计算补货定时器。
 	virtual void HandleTimeDilationScaleChanged() override;
 	// Actor 销毁前清理所有运行中的定时器。
