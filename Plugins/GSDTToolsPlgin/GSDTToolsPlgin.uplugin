@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "GSDT Tools Plgin",
+	"Description": "Runtime blueprint tools for screenshots and lightweight viewport recording.",
+	"Category": "Runtime",
+	"CreatedBy": "GSDT",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "GSDTToolsPlgin",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+	]
+}
