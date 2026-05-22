@@ -3,7 +3,10 @@
 
 #include "FileBlueprintFunctionLibrary.h"
 #include "Saved/GSSavedMessageSaveGame.h"
+#include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,6 +21,59 @@
 #include <ShObjIdl.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
+
+namespace
+{
+	static uint32 ReadCodePointAndAdvance(const FString& InString, int32& InOutIndex)
+	{
+		uint32 CodePoint = static_cast<uint32>(InString[InOutIndex]);
+		if (StringConv::IsHighSurrogate(CodePoint) && InOutIndex + 1 < InString.Len())
+		{
+			const uint32 LowSurrogate = static_cast<uint32>(InString[InOutIndex + 1]);
+			if (StringConv::IsLowSurrogate(LowSurrogate))
+			{
+				CodePoint = StringConv::EncodeSurrogate(static_cast<uint16>(CodePoint), static_cast<uint16>(LowSurrogate));
+				++InOutIndex;
+			}
+		}
+
+		return CodePoint;
+	}
+
+	static bool IsWideCodePoint(const uint32 CodePoint)
+	{
+		return
+			(CodePoint >= 0x1100 && CodePoint <= 0x11FF) ||
+			(CodePoint >= 0x2E80 && CodePoint <= 0x2EFF) ||
+			(CodePoint >= 0x2F00 && CodePoint <= 0x2FDF) ||
+			(CodePoint >= 0x2FF0 && CodePoint <= 0x2FFF) ||
+			(CodePoint >= 0x3000 && CodePoint <= 0x303F) ||
+			(CodePoint >= 0x3040 && CodePoint <= 0x309F) ||
+			(CodePoint >= 0x30A0 && CodePoint <= 0x30FF) ||
+			(CodePoint >= 0x3100 && CodePoint <= 0x312F) ||
+			(CodePoint >= 0x3130 && CodePoint <= 0x318F) ||
+			(CodePoint >= 0x3190 && CodePoint <= 0x319F) ||
+			(CodePoint >= 0x31A0 && CodePoint <= 0x31BF) ||
+			(CodePoint >= 0x31C0 && CodePoint <= 0x31EF) ||
+			(CodePoint >= 0x31F0 && CodePoint <= 0x31FF) ||
+			(CodePoint >= 0x3200 && CodePoint <= 0x32FF) ||
+			(CodePoint >= 0x3300 && CodePoint <= 0x33FF) ||
+			(CodePoint >= 0x3400 && CodePoint <= 0x4DBF) ||
+			(CodePoint >= 0x4E00 && CodePoint <= 0x9FFF) ||
+			(CodePoint >= 0xA960 && CodePoint <= 0xA97F) ||
+			(CodePoint >= 0xAC00 && CodePoint <= 0xD7AF) ||
+			(CodePoint >= 0xD7B0 && CodePoint <= 0xD7FF) ||
+			(CodePoint >= 0xF900 && CodePoint <= 0xFAFF) ||
+			(CodePoint >= 0xFE10 && CodePoint <= 0xFE1F) ||
+			(CodePoint >= 0xFE30 && CodePoint <= 0xFE6F) ||
+			(CodePoint >= 0xFF01 && CodePoint <= 0xFF60) ||
+			(CodePoint >= 0xFFE0 && CodePoint <= 0xFFE6) ||
+			(CodePoint >= 0x1B000 && CodePoint <= 0x1B16F) ||
+			(CodePoint >= 0x1F200 && CodePoint <= 0x1F2FF) ||
+			(CodePoint >= 0x20000 && CodePoint <= 0x2FFFD) ||
+			(CodePoint >= 0x30000 && CodePoint <= 0x3FFFD);
+	}
+}
 
 bool UFileBlueprintFunctionLibrary::OpenFileDialog(const FString& DialogTitle, const FString& DefaultPath, const FString& FileTypes, FString& OutFilePath)
 {
@@ -202,71 +258,137 @@ void UFileBlueprintFunctionLibrary::FStringToBytes(const FString& InString, TArr
 	FMemory::Memcpy(OutBytes.GetData(), Converter.Get(), ByteLen);
 }
 
+int32 UFileBlueprintFunctionLibrary::GetStringLength(const FString& InString, int32 ChineseCharLen)
+{
+	if (InString.IsEmpty())
+	{
+		return 0;
+	}
+
+	const int32 ChineseLength = FMath::Max(1, ChineseCharLen);
+	int32 TotalLength = 0;
+
+	for (int32 Index = 0; Index < InString.Len(); ++Index)
+	{
+		const uint32 CodePoint = ReadCodePointAndAdvance(InString, Index);
+		TotalLength += IsWideCodePoint(CodePoint) ? ChineseLength : 1;
+	}
+
+	return TotalLength;
+}
+
+FString UFileBlueprintFunctionLibrary::GetStringByLength(const FString& InString, int32 Length, int32 ChineseCharLen)
+{
+	if (InString.IsEmpty() || Length <= 0)
+	{
+		return FString();
+	}
+
+	const int32 ChineseLength = FMath::Max(1, ChineseCharLen);
+	int32 TotalLength = 0;
+	int32 EndIndex = 0;
+
+	for (int32 Index = 0; Index < InString.Len(); ++Index)
+	{
+		const int32 CharStartIndex = Index;
+		const uint32 CodePoint = ReadCodePointAndAdvance(InString, Index);
+		const int32 CharLength = IsWideCodePoint(CodePoint) ? ChineseLength : 1;
+		if (TotalLength + CharLength > Length)
+		{
+			break;
+		}
+
+		TotalLength += CharLength;
+		EndIndex = Index + 1;
+		if (Index > CharStartIndex)
+		{
+			EndIndex = Index + 1;
+		}
+	}
+
+	return InString.Left(EndIndex);
+}
+
 FGSS_SavedImageData UFileBlueprintFunctionLibrary::CreateSavedImageDataFromTexture(UTexture2D* Texture, const FString& Format)
 {
 	FGSS_SavedImageData SavedImageData;
 
-	if (!Texture || !Texture->GetPlatformData() || Texture->GetPlatformData()->Mips.IsEmpty())
+	if (!Texture)
 	{
 		return SavedImageData;
 	}
 
 	const FString NormalizedFormat = Format.IsEmpty() ? TEXT("PNG") : Format.ToUpper();
-	EImageFormat ImageFormat = EImageFormat::Invalid;
-	if (NormalizedFormat == TEXT("PNG"))
-	{
-		ImageFormat = EImageFormat::PNG;
-	}
-	else if (NormalizedFormat == TEXT("JPEG") || NormalizedFormat == TEXT("JPG"))
-	{
-		ImageFormat = EImageFormat::JPEG;
-	}
-
-	if (ImageFormat == EImageFormat::Invalid)
+	if (NormalizedFormat != TEXT("PNG") && NormalizedFormat != TEXT("JPEG") && NormalizedFormat != TEXT("JPG"))
 	{
 		return SavedImageData;
 	}
 
-	const EPixelFormat PixelFormat = Texture->GetPlatformData()->PixelFormat;
-	ERGBFormat SourceRgbFormat = ERGBFormat::Invalid;
-	if (PixelFormat == PF_B8G8R8A8)
+	FImage SourceImage;
+	bool bHasImageData = FImageUtils::GetTexture2DSourceImage(Texture, SourceImage);
+	if (!bHasImageData)
 	{
-		SourceRgbFormat = ERGBFormat::BGRA;
+		const FSharedImageConstRef CpuCopy = Texture->GetCPUCopy();
+		if (CpuCopy)
+		{
+			CpuCopy->CopyTo(SourceImage);
+			bHasImageData = true;
+		}
 	}
-	else if (PixelFormat == PF_R8G8B8A8)
+
+	if (!bHasImageData && Texture->GetPlatformData() && !Texture->GetPlatformData()->Mips.IsEmpty())
 	{
-		SourceRgbFormat = ERGBFormat::RGBA;
+		const EPixelFormat PixelFormat = Texture->GetPlatformData()->PixelFormat;
+		ERGBFormat SourceRgbFormat = ERGBFormat::Invalid;
+		if (PixelFormat == PF_B8G8R8A8)
+		{
+			SourceRgbFormat = ERGBFormat::BGRA;
+		}
+		else if (PixelFormat == PF_R8G8B8A8)
+		{
+			SourceRgbFormat = ERGBFormat::RGBA;
+		}
+
+		if (SourceRgbFormat != ERGBFormat::Invalid) 
+		{
+			FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+			const void* TextureData = Mip.BulkData.LockReadOnly();
+			if (TextureData)
+			{
+				const int32 Width = Texture->GetSizeX();
+				const int32 Height = Texture->GetSizeY();
+				const int64 RawDataSize = static_cast<int64>(Width) * static_cast<int64>(Height) * 4;
+
+				IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+				TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+				if (ImageWrapper.IsValid() && ImageWrapper->SetRaw(TextureData, RawDataSize, Width, Height, SourceRgbFormat, 8))
+				{
+					TArray64<uint8> PngBytes = ImageWrapper->GetCompressed();
+					if (!PngBytes.IsEmpty() && FImageUtils::DecompressImage(PngBytes.GetData(), PngBytes.Num(), SourceImage))
+					{
+						if (PixelFormat == PF_R8G8B8A8 && SourceImage.Format == ERawImageFormat::BGRA8)
+						{
+							FImage RgbaImage;
+							SourceImage.CopyTo(RgbaImage);
+							FImageCore::CopyImageRGBABGRA(RgbaImage, SourceImage);
+						}
+						bHasImageData = true;
+					}
+				}
+			}
+			Mip.BulkData.Unlock();
+		}
 	}
-	else
+
+	if (!bHasImageData)
 	{
 		return SavedImageData;
 	}
 
-	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
-	const void* TextureData = Mip.BulkData.LockReadOnly();
-	if (!TextureData)
+	const int32 CompressionQuality = NormalizedFormat == TEXT("PNG") ? 0 : 90;
+	TArray64<uint8> CompressedBytes;
+	if (!FImageUtils::CompressImage(CompressedBytes, *NormalizedFormat, SourceImage, CompressionQuality) || CompressedBytes.IsEmpty())
 	{
-		Mip.BulkData.Unlock();
-		return SavedImageData;
-	}
-
-	const int32 Width = Texture->GetSizeX();
-	const int32 Height = Texture->GetSizeY();
-	const int64 RawDataSize = static_cast<int64>(Width) * static_cast<int64>(Height) * 4;
-
-	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-	if (!ImageWrapper.IsValid() || !ImageWrapper->SetRaw(TextureData, RawDataSize, Width, Height, SourceRgbFormat, 8))
-	{
-		Mip.BulkData.Unlock();
-		return SavedImageData;
-	}
-
-	const int32 CompressionQuality = ImageFormat == EImageFormat::JPEG ? 90 : 0;
-	TArray64<uint8> CompressedBytes = ImageWrapper->GetCompressed(CompressionQuality);
-	if (CompressedBytes.IsEmpty())
-	{
-		Mip.BulkData.Unlock();
 		return SavedImageData;
 	}
 
@@ -276,8 +398,6 @@ FGSS_SavedImageData UFileBlueprintFunctionLibrary::CreateSavedImageDataFromTextu
 	{
 		FMemory::Memcpy(SavedImageData.ImageBytes.GetData(), CompressedBytes.GetData(), CompressedBytes.Num());
 	}
-
-	Mip.BulkData.Unlock();
 	return SavedImageData;
 }
 

@@ -52,6 +52,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "File|Save")
 	static TArray<FString> GetAllSavedMessageListFiles();
 	
+	//自定义获取字符串长度
+	UFUNCTION(BlueprintPure, Category = "File|Save")
+	static int32 GetStringLength(const FString& InString,const int32 ChineseCharLen = 2);
+	//输出特定长度的字符串
+	UFUNCTION(BlueprintPure, Category = "File|Save")
+	static FString GetStringByLength(const FString& InString, int32 Length, int32 ChineseCharLen = 2);
 	//Http 构建表单类型请求
 	UFUNCTION(BlueprintCallable, Category = "HTTP")
 	static bool CreateMultipartFileRequest(const FString& FilePath, const FString& ProjectName, TArray<uint8>& OutBytes, FString& OutContentType);
