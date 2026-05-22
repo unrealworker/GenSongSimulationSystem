@@ -163,8 +163,8 @@ class GSDTTOOLSPLGIN_API UGSAddSimVehicle : public UBlueprintAsyncActionBase
 	GENERATED_BODY()
 
 public:
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSAddSimVehicleCompletedPin, const FString&, ResultContentAsString);
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSAddSimVehicleFailedPin, const FText&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSAddSimVehicleCompletedPin, const FString&, ResultContentAsString, const FString&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSAddSimVehicleFailedPin, const FString&, Error);
 
 	UPROPERTY(BlueprintAssignable)
 	FGSAddSimVehicleCompletedPin Completed;
@@ -184,8 +184,8 @@ private:
 	UFUNCTION()
 	void OnRequestFailed(const FGSHttpResponse& InResult);
 
-	void BroadcastCompleted(const FString& ResultContentAsString);
-	void BroadcastFailed(const FText& Error);
+	void BroadcastCompleted(const FString& ResultContentAsString, const FString& Error = FString());
+	void BroadcastFailed(const FString& Error);
 	static FString BuildTextBody(const FGSAddSimVehicleBody& Body);
 
 	UPROPERTY()
@@ -202,8 +202,8 @@ class GSDTTOOLSPLGIN_API UGSUpdateMap : public UBlueprintAsyncActionBase
 	GENERATED_BODY()
 
 public:
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSUpdateMapCompletedPin, const FString&, ResultContentAsString);
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSUpdateMapFailedPin, const FText&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSUpdateMapCompletedPin, const FString&, ResultContentAsString, const FString&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSUpdateMapFailedPin, const FString&, Error);
 
 	UPROPERTY(BlueprintAssignable)
 	FGSUpdateMapCompletedPin Completed;
@@ -230,9 +230,9 @@ private:
 	void OnRequestFailed(const FGSHttpResponse& InResult);
 
 	void StartHttpRequest(const FString& JsonString);
-	void BroadcastCompleted(const FString& ResultContentAsString);
-	void BroadcastFailed(const FText& Error);
-	static FText BuildHttpErrorText(const FGSHttpResponse& InResult);
+	void BroadcastCompleted(const FString& ResultContentAsString, const FString& Error = FString());
+	void BroadcastFailed(const FString& Error);
+	static FString BuildHttpErrorText(const FGSHttpResponse& InResult);
 
 	UPROPERTY()
 	TObjectPtr<UGSLoadJsonFileAsString> LoadJsonFileAction;
@@ -251,8 +251,8 @@ class GSDTTOOLSPLGIN_API UGSAddSimTask : public UBlueprintAsyncActionBase
 	GENERATED_BODY()
 
 public:
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSAddSimTaskCompletedPin, const FString&, ResultContentAsString);
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSAddSimTaskFailedPin, const FText&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSAddSimTaskCompletedPin, const FString&, ResultContentAsString, const FString&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSAddSimTaskFailedPin, const FString&, Error);
 
 	UPROPERTY(BlueprintAssignable)
 	FGSAddSimTaskCompletedPin Completed;
@@ -272,8 +272,8 @@ private:
 	UFUNCTION()
 	void OnRequestFailed(const FGSHttpResponse& InResult);
 
-	void BroadcastCompleted(const FString& ResultContentAsString);
-	void BroadcastFailed(const FText& Error);
+	void BroadcastCompleted(const FString& ResultContentAsString, const FString& Error = FString());
+	void BroadcastFailed(const FString& Error);
 	static FString BuildTextBody(const FGSAddSimTaskBody& Body);
 
 	UPROPERTY()
@@ -290,8 +290,8 @@ class GSDTTOOLSPLGIN_API UGSStartSim : public UBlueprintAsyncActionBase
 	GENERATED_BODY()
 
 public:
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSStartSimCompletedPin, const FString&, ResultContentAsString);
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSStartSimFailedPin, const FText&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSStartSimCompletedPin, const FString&, ResultContentAsString, const FString&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSStartSimFailedPin, const FString&, Error);
 
 	UPROPERTY(BlueprintAssignable)
 	FGSStartSimCompletedPin Completed;
@@ -311,8 +311,8 @@ private:
 	UFUNCTION()
 	void OnRequestFailed(const FGSHttpResponse& InResult);
 
-	void BroadcastCompleted(const FString& ResultContentAsString);
-	void BroadcastFailed(const FText& Error);
+	void BroadcastCompleted(const FString& ResultContentAsString, const FString& Error = FString());
+	void BroadcastFailed(const FString& Error);
 	static FString BuildTextBody(const FGSStartSimBody& Body);
 
 	UPROPERTY()
@@ -329,8 +329,8 @@ class GSDTTOOLSPLGIN_API UGSStopSim : public UBlueprintAsyncActionBase
 	GENERATED_BODY()
 
 public:
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSStopSimCompletedPin, const FString&, ResultContentAsString);
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSStopSimFailedPin, const FText&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSStopSimCompletedPin, const FString&, ResultContentAsString, const FString&, Error);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSStopSimFailedPin, const FString&, Error);
 
 	UPROPERTY(BlueprintAssignable)
 	FGSStopSimCompletedPin Completed;
@@ -350,8 +350,8 @@ private:
 	UFUNCTION()
 	void OnRequestFailed(const FGSHttpResponse& InResult);
 
-	void BroadcastCompleted(const FString& ResultContentAsString);
-	void BroadcastFailed(const FText& Error);
+	void BroadcastCompleted(const FString& ResultContentAsString, const FString& Error = FString());
+	void BroadcastFailed(const FString& Error);
 
 	UPROPERTY()
 	TObjectPtr<UGSHttpRequestHandler> HttpRequest;

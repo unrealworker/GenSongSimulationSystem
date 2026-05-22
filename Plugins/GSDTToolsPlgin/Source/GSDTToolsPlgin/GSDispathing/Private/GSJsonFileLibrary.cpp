@@ -486,7 +486,7 @@ void UGSAddSimVehicle::Activate()
 {
 	if (!HttpRequest)
 	{
-		BroadcastFailed(FText::FromString(TEXT("Failed to create HTTP request.")));
+		BroadcastFailed(TEXT("接口不通: Failed to create HTTP request."));
 		return;
 	}
 
@@ -505,40 +505,63 @@ void UGSAddSimVehicle::Activate()
 	{
 		if (!bFinished)
 		{
-			BroadcastFailed(FText::FromString(TEXT("Failed to start AddSimVehicle request.")));
+			BroadcastFailed(TEXT("接口不通: Failed to start AddSimVehicle request."));
 		}
 	}
 }
 
 void UGSAddSimVehicle::OnRequestCompleted(const FGSHttpResponse& InResult)
 {
-	BroadcastCompleted(InResult.ContentAsString);
+	FString ResultContent = InResult.ContentAsString.TrimStartAndEnd();
+	if (!ResultContent.IsEmpty() && ResultContent[0] == static_cast<TCHAR>(0xFEFF))
+	{
+		ResultContent.RightChopInline(1, EAllowShrinking::No);
+	}
+
+	FString ResultValue;
+	bool bSuccess = false;
+	FText ParseError;
+	UGSJsonQueryLibrary::GetJsonValueByKey(ResultContent, TEXT("success"), ResultValue, bSuccess, ParseError);
+
+	if (!bSuccess)
+	{
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ParseError.ToString()));
+		return;
+	}
+
+	if (ResultValue.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+	{
+		BroadcastCompleted(ResultContent);
+		return;
+	}
+
+	BroadcastFailed(TEXT("success 为 false"));
 }
 
 void UGSAddSimVehicle::OnRequestFailed(const FGSHttpResponse& InResult)
 {
 	if (!InResult.ContentAsString.IsEmpty())
 	{
-		BroadcastFailed(FText::FromString(InResult.ContentAsString));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.ContentAsString));
 		return;
 	}
 
 	if (!InResult.Error.IsEmpty())
 	{
-		BroadcastFailed(InResult.Error);
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.Error.ToString()));
 		return;
 	}
 
 	if (const UEnum* ErrorEnum = StaticEnum<EGSHttpRequestError>())
 	{
-		BroadcastFailed(ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)).ToString()));
 		return;
 	}
 
-	BroadcastFailed(FText::FromString(InResult.Status.IsEmpty() ? TEXT("AddSimVehicle request failed.") : InResult.Status));
+	BroadcastFailed(InResult.Status.IsEmpty() ? TEXT("接口不通: AddSimVehicle request failed.") : FString::Printf(TEXT("接口不通: %s"), *InResult.Status));
 }
 
-void UGSAddSimVehicle::BroadcastCompleted(const FString& ResultContentAsString)
+void UGSAddSimVehicle::BroadcastCompleted(const FString& ResultContentAsString, const FString& Error)
 {
 	if (bFinished)
 	{
@@ -549,7 +572,7 @@ void UGSAddSimVehicle::BroadcastCompleted(const FString& ResultContentAsString)
 
 	if (Completed.IsBound())
 	{
-		Completed.Broadcast(ResultContentAsString);
+		Completed.Broadcast(ResultContentAsString, Error);
 	}
 
 	if (HttpRequest && HttpRequest->IsRooted())
@@ -559,7 +582,7 @@ void UGSAddSimVehicle::BroadcastCompleted(const FString& ResultContentAsString)
 	RemoveFromRoot();
 }
 
-void UGSAddSimVehicle::BroadcastFailed(const FText& Error)
+void UGSAddSimVehicle::BroadcastFailed(const FString& Error)
 {
 	if (bFinished)
 	{
@@ -621,7 +644,7 @@ void UGSUpdateMap::Activate()
 	LoadJsonFileAction = UGSLoadJsonFileAsString::LoadJsonFileAsString(SourceFilePath);
 	if (!LoadJsonFileAction)
 	{
-		BroadcastFailed(FText::FromString(TEXT("File parse failed: failed to create JSON file loader.")));
+		BroadcastFailed(TEXT("接口不通: failed to create JSON file loader."));
 		return;
 	}
 
@@ -637,14 +660,14 @@ void UGSUpdateMap::OnJsonFileLoaded(const FString& JsonString, const FText& Erro
 
 void UGSUpdateMap::OnJsonFileFailed(const FString& JsonString, const FText& Error)
 {
-	BroadcastFailed(FText::FromString(FString::Printf(TEXT("File parse failed: %s"), *Error.ToString())));
+	BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *Error.ToString()));
 }
 
 void UGSUpdateMap::StartHttpRequest(const FString& JsonString)
 {
 	if (!HttpRequest)
 	{
-		BroadcastFailed(FText::FromString(TEXT("HTTP request failed: failed to create HTTP request.")));
+		BroadcastFailed(TEXT("接口不通: failed to create HTTP request."));
 		return;
 	}
 
@@ -663,14 +686,37 @@ void UGSUpdateMap::StartHttpRequest(const FString& JsonString)
 	{
 		if (!bFinished)
 		{
-			BroadcastFailed(FText::FromString(TEXT("HTTP request failed: failed to start UpdateMap request.")));
+			BroadcastFailed(TEXT("接口不通: failed to start UpdateMap request."));
 		}
 	}
 }
 
 void UGSUpdateMap::OnRequestCompleted(const FGSHttpResponse& InResult)
 {
-	BroadcastCompleted(InResult.ContentAsString);
+	FString ResultContent = InResult.ContentAsString.TrimStartAndEnd();
+	if (!ResultContent.IsEmpty() && ResultContent[0] == static_cast<TCHAR>(0xFEFF))
+	{
+		ResultContent.RightChopInline(1, EAllowShrinking::No);
+	}
+
+	FString ResultValue;
+	bool bSuccess = false;
+	FText ParseError;
+	UGSJsonQueryLibrary::GetJsonValueByKey(ResultContent, TEXT("result"), ResultValue, bSuccess, ParseError);
+
+	if (!bSuccess)
+	{
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ParseError.ToString()));
+		return;
+	}
+
+	if (ResultValue.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+	{
+		BroadcastCompleted(ResultContent);
+		return;
+	}
+
+	BroadcastFailed(TEXT("result 为 false"));
 }
 
 void UGSUpdateMap::OnRequestFailed(const FGSHttpResponse& InResult)
@@ -678,7 +724,7 @@ void UGSUpdateMap::OnRequestFailed(const FGSHttpResponse& InResult)
 	BroadcastFailed(BuildHttpErrorText(InResult));
 }
 
-void UGSUpdateMap::BroadcastCompleted(const FString& ResultContentAsString)
+void UGSUpdateMap::BroadcastCompleted(const FString& ResultContentAsString, const FString& Error)
 {
 	if (bFinished)
 	{
@@ -689,7 +735,7 @@ void UGSUpdateMap::BroadcastCompleted(const FString& ResultContentAsString)
 
 	if (Completed.IsBound())
 	{
-		Completed.Broadcast(ResultContentAsString);
+		Completed.Broadcast(ResultContentAsString, Error);
 	}
 
 	if (HttpRequest && HttpRequest->IsRooted())
@@ -699,7 +745,7 @@ void UGSUpdateMap::BroadcastCompleted(const FString& ResultContentAsString)
 	RemoveFromRoot();
 }
 
-void UGSUpdateMap::BroadcastFailed(const FText& Error)
+void UGSUpdateMap::BroadcastFailed(const FString& Error)
 {
 	if (bFinished)
 	{
@@ -720,24 +766,24 @@ void UGSUpdateMap::BroadcastFailed(const FText& Error)
 	RemoveFromRoot();
 }
 
-FText UGSUpdateMap::BuildHttpErrorText(const FGSHttpResponse& InResult)
+FString UGSUpdateMap::BuildHttpErrorText(const FGSHttpResponse& InResult)
 {
 	if (!InResult.ContentAsString.IsEmpty())
 	{
-		return FText::FromString(FString::Printf(TEXT("HTTP request failed: %s"), *InResult.ContentAsString));
+		return FString::Printf(TEXT("接口不通: %s"), *InResult.ContentAsString);
 	}
 
 	if (!InResult.Error.IsEmpty())
 	{
-		return FText::FromString(FString::Printf(TEXT("HTTP request failed: %s"), *InResult.Error.ToString()));
+		return FString::Printf(TEXT("接口不通: %s"), *InResult.Error.ToString());
 	}
 
 	if (const UEnum* ErrorEnum = StaticEnum<EGSHttpRequestError>())
 	{
-		return FText::FromString(FString::Printf(TEXT("HTTP request failed: %s"), *ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)).ToString()));
+		return FString::Printf(TEXT("接口不通: %s"), *ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)).ToString());
 	}
 
-	return FText::FromString(InResult.Status.IsEmpty() ? TEXT("HTTP request failed: UpdateMap request failed.") : FString::Printf(TEXT("HTTP request failed: %s"), *InResult.Status));
+	return InResult.Status.IsEmpty() ? TEXT("接口不通: UpdateMap request failed.") : FString::Printf(TEXT("接口不通: %s"), *InResult.Status);
 }
 
 UGSAddSimTask* UGSAddSimTask::AddSimTask(UObject* WorldContextObject, const FGSAddSimTaskBody& Body, EGSHttpMethod Method)
@@ -755,7 +801,7 @@ void UGSAddSimTask::Activate()
 {
 	if (!HttpRequest)
 	{
-		BroadcastFailed(FText::FromString(TEXT("Failed to create HTTP request.")));
+		BroadcastFailed(TEXT("接口不通: Failed to create HTTP request."));
 		return;
 	}
 
@@ -774,40 +820,63 @@ void UGSAddSimTask::Activate()
 	{
 		if (!bFinished)
 		{
-			BroadcastFailed(FText::FromString(TEXT("Failed to start AddSimTask request.")));
+			BroadcastFailed(TEXT("接口不通: Failed to start AddSimTask request."));
 		}
 	}
 }
 
 void UGSAddSimTask::OnRequestCompleted(const FGSHttpResponse& InResult)
 {
-	BroadcastCompleted(InResult.ContentAsString);
+	FString ResultContent = InResult.ContentAsString.TrimStartAndEnd();
+	if (!ResultContent.IsEmpty() && ResultContent[0] == static_cast<TCHAR>(0xFEFF))
+	{
+		ResultContent.RightChopInline(1, EAllowShrinking::No);
+	}
+
+	FString ResultValue;
+	bool bSuccess = false;
+	FText ParseError;
+	UGSJsonQueryLibrary::GetJsonValueByKey(ResultContent, TEXT("success"), ResultValue, bSuccess, ParseError);
+
+	if (!bSuccess)
+	{
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ParseError.ToString()));
+		return;
+	}
+
+	if (ResultValue.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+	{
+		BroadcastCompleted(ResultContent);
+		return;
+	}
+
+	BroadcastFailed(TEXT("success 为 false"));
 }
 
 void UGSAddSimTask::OnRequestFailed(const FGSHttpResponse& InResult)
 {
 	if (!InResult.ContentAsString.IsEmpty())
 	{
-		BroadcastFailed(FText::FromString(InResult.ContentAsString));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.ContentAsString));
 		return;
 	}
 
 	if (!InResult.Error.IsEmpty())
 	{
-		BroadcastFailed(InResult.Error);
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.Error.ToString()));
 		return;
 	}
 
 	if (const UEnum* ErrorEnum = StaticEnum<EGSHttpRequestError>())
 	{
-		BroadcastFailed(ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)).ToString()));
 		return;
 	}
 
-	BroadcastFailed(FText::FromString(InResult.Status.IsEmpty() ? TEXT("AddSimTask request failed.") : InResult.Status));
+	BroadcastFailed(InResult.Status.IsEmpty() ? TEXT("接口不通: AddSimTask request failed.") : FString::Printf(TEXT("接口不通: %s"), *InResult.Status));
 }
 
-void UGSAddSimTask::BroadcastCompleted(const FString& ResultContentAsString)
+void UGSAddSimTask::BroadcastCompleted(const FString& ResultContentAsString, const FString& Error)
 {
 	if (bFinished)
 	{
@@ -818,7 +887,7 @@ void UGSAddSimTask::BroadcastCompleted(const FString& ResultContentAsString)
 
 	if (Completed.IsBound())
 	{
-		Completed.Broadcast(ResultContentAsString);
+		Completed.Broadcast(ResultContentAsString, Error);
 	}
 
 	if (HttpRequest && HttpRequest->IsRooted())
@@ -828,7 +897,7 @@ void UGSAddSimTask::BroadcastCompleted(const FString& ResultContentAsString)
 	RemoveFromRoot();
 }
 
-void UGSAddSimTask::BroadcastFailed(const FText& Error)
+void UGSAddSimTask::BroadcastFailed(const FString& Error)
 {
 	if (bFinished)
 	{
@@ -884,7 +953,7 @@ void UGSStartSim::Activate()
 {
 	if (!HttpRequest)
 	{
-		BroadcastFailed(FText::FromString(TEXT("Failed to create HTTP request.")));
+		BroadcastFailed(TEXT("接口不通: Failed to create HTTP request."));
 		return;
 	}
 
@@ -903,40 +972,63 @@ void UGSStartSim::Activate()
 	{
 		if (!bFinished)
 		{
-			BroadcastFailed(FText::FromString(TEXT("Failed to start StartSim request.")));
+			BroadcastFailed(TEXT("接口不通: Failed to start StartSim request."));
 		}
 	}
 }
 
 void UGSStartSim::OnRequestCompleted(const FGSHttpResponse& InResult)
 {
-	BroadcastCompleted(InResult.ContentAsString);
+	FString ResultContent = InResult.ContentAsString.TrimStartAndEnd();
+	if (!ResultContent.IsEmpty() && ResultContent[0] == static_cast<TCHAR>(0xFEFF))
+	{
+		ResultContent.RightChopInline(1, EAllowShrinking::No);
+	}
+
+	FString ResultValue;
+	bool bSuccess = false;
+	FText ParseError;
+	UGSJsonQueryLibrary::GetJsonValueByKey(ResultContent, TEXT("success"), ResultValue, bSuccess, ParseError);
+
+	if (!bSuccess)
+	{
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ParseError.ToString()));
+		return;
+	}
+
+	if (ResultValue.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+	{
+		BroadcastCompleted(ResultContent);
+		return;
+	}
+
+	BroadcastFailed(TEXT("success 为 false"));
 }
 
 void UGSStartSim::OnRequestFailed(const FGSHttpResponse& InResult)
 {
 	if (!InResult.ContentAsString.IsEmpty())
 	{
-		BroadcastFailed(FText::FromString(InResult.ContentAsString));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.ContentAsString));
 		return;
 	}
 
 	if (!InResult.Error.IsEmpty())
 	{
-		BroadcastFailed(InResult.Error);
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.Error.ToString()));
 		return;
 	}
 
 	if (const UEnum* ErrorEnum = StaticEnum<EGSHttpRequestError>())
 	{
-		BroadcastFailed(ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)).ToString()));
 		return;
 	}
 
-	BroadcastFailed(FText::FromString(InResult.Status.IsEmpty() ? TEXT("StartSim request failed.") : InResult.Status));
+	BroadcastFailed(InResult.Status.IsEmpty() ? TEXT("接口不通: StartSim request failed.") : FString::Printf(TEXT("接口不通: %s"), *InResult.Status));
 }
 
-void UGSStartSim::BroadcastCompleted(const FString& ResultContentAsString)
+void UGSStartSim::BroadcastCompleted(const FString& ResultContentAsString, const FString& Error)
 {
 	if (bFinished)
 	{
@@ -947,7 +1039,7 @@ void UGSStartSim::BroadcastCompleted(const FString& ResultContentAsString)
 
 	if (Completed.IsBound())
 	{
-		Completed.Broadcast(ResultContentAsString);
+		Completed.Broadcast(ResultContentAsString, Error);
 	}
 
 	if (HttpRequest && HttpRequest->IsRooted())
@@ -957,7 +1049,7 @@ void UGSStartSim::BroadcastCompleted(const FString& ResultContentAsString)
 	RemoveFromRoot();
 }
 
-void UGSStartSim::BroadcastFailed(const FText& Error)
+void UGSStartSim::BroadcastFailed(const FString& Error)
 {
 	if (bFinished)
 	{
@@ -1006,7 +1098,7 @@ void UGSStopSim::Activate()
 {
 	if (!HttpRequest)
 	{
-		BroadcastFailed(FText::FromString(TEXT("Failed to create HTTP request.")));
+		BroadcastFailed(TEXT("接口不通: Failed to create HTTP request."));
 		return;
 	}
 
@@ -1024,40 +1116,63 @@ void UGSStopSim::Activate()
 	{
 		if (!bFinished)
 		{
-			BroadcastFailed(FText::FromString(TEXT("Failed to start StopSim request.")));
+			BroadcastFailed(TEXT("接口不通: Failed to start StopSim request."));
 		}
 	}
 }
 
 void UGSStopSim::OnRequestCompleted(const FGSHttpResponse& InResult)
 {
-	BroadcastCompleted(InResult.ContentAsString);
+	FString ResultContent = InResult.ContentAsString.TrimStartAndEnd();
+	if (!ResultContent.IsEmpty() && ResultContent[0] == static_cast<TCHAR>(0xFEFF))
+	{
+		ResultContent.RightChopInline(1, EAllowShrinking::No);
+	}
+
+	FString ResultValue;
+	bool bSuccess = false;
+	FText ParseError;
+	UGSJsonQueryLibrary::GetJsonValueByKey(ResultContent, TEXT("success"), ResultValue, bSuccess, ParseError);
+
+	if (!bSuccess)
+	{
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ParseError.ToString()));
+		return;
+	}
+
+	if (ResultValue.Equals(TEXT("true"), ESearchCase::IgnoreCase))
+	{
+		BroadcastCompleted(ResultContent);
+		return;
+	}
+
+	BroadcastFailed(TEXT("success 为 false"));
 }
 
 void UGSStopSim::OnRequestFailed(const FGSHttpResponse& InResult)
 {
 	if (!InResult.ContentAsString.IsEmpty())
 	{
-		BroadcastFailed(FText::FromString(InResult.ContentAsString));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.ContentAsString));
 		return;
 	}
 
 	if (!InResult.Error.IsEmpty())
 	{
-		BroadcastFailed(InResult.Error);
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *InResult.Error.ToString()));
 		return;
 	}
 
 	if (const UEnum* ErrorEnum = StaticEnum<EGSHttpRequestError>())
 	{
-		BroadcastFailed(ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)));
+		BroadcastFailed(FString::Printf(TEXT("接口不通: %s"), *ErrorEnum->GetDisplayNameTextByValue(static_cast<int64>(InResult.ErrorReason)).ToString()));
 		return;
 	}
 
-	BroadcastFailed(FText::FromString(InResult.Status.IsEmpty() ? TEXT("StopSim request failed.") : InResult.Status));
+	BroadcastFailed(InResult.Status.IsEmpty() ? TEXT("接口不通: StopSim request failed.") : FString::Printf(TEXT("接口不通: %s"), *InResult.Status));
 }
 
-void UGSStopSim::BroadcastCompleted(const FString& ResultContentAsString)
+void UGSStopSim::BroadcastCompleted(const FString& ResultContentAsString, const FString& Error)
 {
 	if (bFinished)
 	{
@@ -1068,7 +1183,7 @@ void UGSStopSim::BroadcastCompleted(const FString& ResultContentAsString)
 
 	if (Completed.IsBound())
 	{
-		Completed.Broadcast(ResultContentAsString);
+		Completed.Broadcast(ResultContentAsString, Error);
 	}
 
 	if (HttpRequest && HttpRequest->IsRooted())
@@ -1078,7 +1193,7 @@ void UGSStopSim::BroadcastCompleted(const FString& ResultContentAsString)
 	RemoveFromRoot();
 }
 
-void UGSStopSim::BroadcastFailed(const FText& Error)
+void UGSStopSim::BroadcastFailed(const FString& Error)
 {
 	if (bFinished)
 	{
