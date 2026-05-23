@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "../GSS_EditorActorParamKeys.h"
 #include "../Components/LanguageComponent.h"
 #include "Engine/DataTable.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -29,4 +30,12 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "GS|Language")
     static EGSS_LanguageType GetLanguage();
+    
+#pragma region EditorActorParamKeys
+
+    UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
+    static FString GetParamKey_BindMapPoint() { return GSS_EditorActorParamKeys::BindMapPoint; }
+    UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
+    static FString GetParamKey_MapCode() { return GSS_EditorActorParamKeys::MapCode; }
+#pragma endregion
 };

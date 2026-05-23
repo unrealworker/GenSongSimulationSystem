@@ -1,0 +1,11 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+namespace GSS_EditorActorParamKeys
+{
+	inline constexpr TCHAR BindMapPoint[] = TEXT("BindMapPoint");
+	inline constexpr TCHAR MapCode[] = TEXT("MapCode");
+}

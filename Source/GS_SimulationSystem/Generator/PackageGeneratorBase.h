@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "../Interface/EditorActorCustomParamInterface.h"
 #include "PackageGeneratorBase.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageGeneratorFinished, float, ElapsedTime, int32, PackageCount);
@@ -13,13 +14,18 @@ USTRUCT(BlueprintType)
 struct FPackageTransportTask
 {
 	GENERATED_BODY()
-
+	
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="PackageTask")
+	int32 TaskType = 2;
+	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
 	int32 StartPoint = 1000;
-
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
+	int32 StartMapId = 0;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
 	int32 EndPoint = 0;
-
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
+	int32 EndMapId = 0;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
 	int32 TransportPackageNumber = 0;
 
@@ -28,7 +34,7 @@ struct FPackageTransportTask
 };
 
 UCLASS(Abstract)
-class GS_SIMULATIONSYSTEM_API APackageGeneratorBase : public AActor
+class GS_SIMULATIONSYSTEM_API APackageGeneratorBase : public AActor,public IEditorActorCustomParamInterface
 {
 	GENERATED_BODY()
 
@@ -49,8 +55,8 @@ public:
 	int32 GetNowPackageNumber() const;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="PackageGenerator")
-	int32 GetStartPoint() const;
-	virtual int32 GetStartPoint_Implementation() const;
+	int32 FindPackageGeneratorCustomParam(const FString& Key) const;
+	virtual int32 FindPackageGeneratorCustomParam_Implementation(const FString& Key) const;
 
 	// Returns the package count that is not reserved by tasks.
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
@@ -64,6 +70,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	int32 CreatePackageTask(int32 EndPoint, int32 TransportPackageNumber);
 
+	// 判断当前货物生成器自身是否可以接收指定数量的运输任务，子类可重写扩展条件。
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="PackageGenerator")
+	bool CanAcceptPackageTask(int32 TransportPackageNumber) const;
+	virtual bool CanAcceptPackageTask_Implementation(int32 TransportPackageNumber) const;
+
 	// Executes the first matched task and removes the real packages.
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	bool ExecutePackageTask(int32 TransportPackageNumber);
@@ -72,7 +83,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	bool CancelPackageTask(int32 TaskKey);
 
-	// Finds the first task with the same transport package count.
+	// 找到具有相同运输包裹数量的第一项任务。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
 	bool MatchPackageTask(int32 TransportPackageNumber, int32& OutTaskKey, FPackageTransportTask& OutTask) const;
 
@@ -107,19 +118,20 @@ public:
 	UPROPERTY(BlueprintReadWrite,Category="PackageGenerator")
 	int32 ExpectantPackageNumber = 0;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
-	int32 StartPoint = 1000;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
 	int32 PalletType = 1;
 
 	UPROPERTY(BlueprintReadWrite, Category="PackageGenerator")
 	float TimeDilationScale = 1.0f;
 
-	UPROPERTY(BlueprintReadOnly, Category="PackageGenerator")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="PackageGenerator")
 	TMap<int32, FPackageTransportTask> PackageTaskPool;
 
 protected:
 	// 处理基类启动时的公共逻辑。
 	virtual void BeginPlay() override;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PackageGenerator")
+	UEditorActorParamComponent* EditorActorParamComponent;
 
 	// 提供给具体子类的公共初始化入口。
 	void InitializeGeneratorState(int32 InMaxPackageNumber = 0, int32 InNowPackageNumber = 0, int32 InPalletType = 1);
@@ -151,4 +163,6 @@ protected:
 public:
 	// 在初始化后每帧推进公共模拟时间。
 	virtual void Tick(float DeltaTime) override;
+	
+	virtual TMap<FString, FString> GetEditorActorCustomParam_Implementation() override;
 };

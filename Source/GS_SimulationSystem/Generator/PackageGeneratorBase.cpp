@@ -2,12 +2,25 @@
 
 
 #include "PackageGeneratorBase.h"
+#include "../Components/EditorActorParamComponent.h"
+#include "GS_SimulationSystem/GSS_EditorActorParamKeys.h"
+#include "GS_SimulationSystem/Library/GSSS_FunctionLibrary.h"
 
 // Sets default values
 APackageGeneratorBase::APackageGeneratorBase()
 {
 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
+	
+	EditorActorParamComponent = CreateDefaultSubobject<UEditorActorParamComponent>(TEXT("EditorActorParamComponent"));
+}
+
+TMap<FString, FString> APackageGeneratorBase::GetEditorActorCustomParam_Implementation()
+{
+	TMap<FString, FString> CustomParam;
+	CustomParam.Add(GSS_EditorActorParamKeys::BindMapPoint, FString());
+	CustomParam.Add(GSS_EditorActorParamKeys::MapCode, FString());
+	return EditorActorParamComponent->InitCustomParam(CustomParam);
 }
 
 void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, int32 InNowPackageNumber, int32 InPalletType)
@@ -69,9 +82,13 @@ int32 APackageGeneratorBase::GetNowPackageNumber() const
 	return NowPackageNumber;
 }
 
-int32 APackageGeneratorBase::GetStartPoint_Implementation() const
+int32 APackageGeneratorBase::FindPackageGeneratorCustomParam_Implementation(const FString& Key) const
 {
-	return StartPoint;
+	bool IsValid = false;
+	const FString BindMapPoint = EditorActorParamComponent
+		? EditorActorParamComponent->GetCustomParam(Key, IsValid)
+		: FString();
+	return IsValid ? FCString::Atoi(*BindMapPoint) : 0;
 }
 
 int32 APackageGeneratorBase::GetExpectantPackageNumber() const
@@ -86,14 +103,16 @@ TMap<int32, FPackageTransportTask> APackageGeneratorBase::GetPackageTaskPool() c
 
 int32 APackageGeneratorBase::CreatePackageTask(int32 EndPoint, int32 TransportPackageNumber)
 {
-	if (!bIsGeneratorInitialized || TransportPackageNumber <= 0 || ExpectantPackageNumber < TransportPackageNumber)
+	if (!CanAcceptPackageTask(TransportPackageNumber))
 	{
 		return -1;
 	}
 
 	FPackageTransportTask NewTask;
-	NewTask.StartPoint = GetStartPoint();
+	NewTask.StartPoint = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::BindMapPoint);
+	NewTask.StartMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::MapCode);
 	NewTask.EndPoint = EndPoint;
+	NewTask.EndMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::MapCode);
 	NewTask.TransportPackageNumber = TransportPackageNumber;
 	NewTask.PalletType = PalletType;
 
@@ -102,6 +121,13 @@ int32 APackageGeneratorBase::CreatePackageTask(int32 EndPoint, int32 TransportPa
 	ExpectantPackageNumber -= TransportPackageNumber;
 
 	return TaskKey;
+}
+
+bool APackageGeneratorBase::CanAcceptPackageTask_Implementation(int32 TransportPackageNumber) const
+{
+	return bIsGeneratorInitialized &&
+		TransportPackageNumber > 0 &&
+		ExpectantPackageNumber >= TransportPackageNumber;
 }
 
 bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber)
@@ -233,4 +259,3 @@ void APackageGeneratorBase::Tick(float DeltaTime)
 
 	ElapsedSimulatedTimeSeconds += DeltaTime * TimeDilationScale;
 }
-

@@ -2,6 +2,7 @@
 
 
 #include "EditorActorParamComponent.h"
+#include "../GSS_EditorActorParamKeys.h"
 
 
 // Sets default values for this component's properties
@@ -16,9 +17,16 @@ UEditorActorParamComponent::UEditorActorParamComponent()
 
 void UEditorActorParamComponent::Init(const FString& Name, const int32 DT_UniqueID, FString& UniqueIDUnixTime)
 {
+	static FCriticalSection UniqueIDCriticalSection;
+	static int64 UniqueIDCounter = 0;
+
+	FScopeLock Lock(&UniqueIDCriticalSection);
+
 	ParamInfo.Name = Name;
 	ParamInfo.DT_UniqueID = DT_UniqueID;
-	ParamInfo.UniqueID_UnixTime = FString::SanitizeFloat(FDateTime::Now().ToUnixTimestampDecimal()); 
+	ParamInfo.UniqueID_UnixTime = FString::Printf(TEXT("%s_%s"),
+		*FString::SanitizeFloat(FDateTime::Now().ToUnixTimestampDecimal()),
+		*LexToString(++UniqueIDCounter));
 	UniqueIDUnixTime = ParamInfo.UniqueID_UnixTime;
 }
 
@@ -38,6 +46,11 @@ FString UEditorActorParamComponent::GetCustomParam(const FString& Key, bool& IsV
 	return Value;
 }
 
+void UEditorActorParamComponent::SetCustomParam(const FString& Key, const FString& Value)
+{
+	CustomParam.Add(Key, Value);
+}
+
 TMap<FString, FString> UEditorActorParamComponent::InitCustomParam(TMap<FString, FString> InCustomParam)
 {
 	for (auto& Key : InCustomParam)
@@ -52,7 +65,7 @@ TMap<FString, FString> UEditorActorParamComponent::InitCustomParam(TMap<FString,
 
 void UEditorActorParamComponent::SetBindMapPoint(const FString& BindMapPoint)
 {
-	CustomParam.Add("BindMapPoint", BindMapPoint);
+	CustomParam.Add(GSS_EditorActorParamKeys::BindMapPoint, BindMapPoint);
 }
 
 void UEditorActorParamComponent::SetIsValidInWorld(bool InIsValid)

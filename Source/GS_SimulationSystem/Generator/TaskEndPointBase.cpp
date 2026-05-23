@@ -3,6 +3,7 @@
 
 #include "TaskEndPointBase.h"
 #include "../Components/EditorActorParamComponent.h"
+#include "../GSS_EditorActorParamKeys.h"
 
 
 // Sets default values
@@ -17,7 +18,14 @@ ATaskEndPointBase::ATaskEndPointBase()
 FString ATaskEndPointBase::GetEndPoint() const
 {
 	bool IsValid = false;
-	return EditorActorParamComponent ? EditorActorParamComponent->GetCustomParam(TEXT("BindMapPoint"), IsValid) : FString();
+	return EditorActorParamComponent ? EditorActorParamComponent->GetCustomParam(GSS_EditorActorParamKeys::BindMapPoint, IsValid) : FString();
+}
+
+TMap<FString, FString> ATaskEndPointBase::GetEditorActorCustomParam_Implementation()
+{
+	TMap<FString, FString> CustomParam;
+	CustomParam.Add(GSS_EditorActorParamKeys::BindMapPoint, FString());
+	return EditorActorParamComponent->InitCustomParam(CustomParam);
 }
 
 // Called when the game starts or when spawned

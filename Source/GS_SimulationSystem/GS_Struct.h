@@ -22,7 +22,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_RuntimeEditorActorData : public FTableRowBas
 	FName ActorName = "";
 	//所属类型
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
-	EGSS_EditorActorType ActorType;
+	EGSS_EditorActorType ActorType = EGSS_EditorActorType::Buildings;
 	//备注类别
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	FString RemarkType = "";
@@ -49,7 +49,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_ActorTypeMenuData : public FTableRowBase
 	FName ActorName = "";
 	//所属类型
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
-	EGSS_EditorActorType ActorType;
+	EGSS_EditorActorType ActorType = EGSS_EditorActorType::Buildings;
 	//默认图标
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	UTexture2D* DefaultIcon = nullptr;
@@ -98,7 +98,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessageList
 	FString SceneName;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
-	int64 SavedTimeUnix;
+	int64 SavedTimeUnix = 0;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
 	FGSS_SavedImageData SavedIcon; 

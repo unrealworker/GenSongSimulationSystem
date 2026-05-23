@@ -3,13 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "../Interface/EditorActorCustomParamInterface.h"
 #include "GameFramework/Actor.h"
 #include "TaskEndPointBase.generated.h"
 
 class UEditorActorParamComponent;
 
 UCLASS()
-class GS_SIMULATIONSYSTEM_API ATaskEndPointBase : public AActor
+class GS_SIMULATIONSYSTEM_API ATaskEndPointBase : public AActor, public IEditorActorCustomParamInterface
 {
 	GENERATED_BODY()
 
@@ -19,6 +20,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "TaskEndPoint")
 	FString GetEndPoint() const;
+
+	virtual TMap<FString, FString> GetEditorActorCustomParam_Implementation() override;
 
 protected:
 	// Called when the game starts or when spawned

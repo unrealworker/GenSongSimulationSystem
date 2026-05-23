@@ -41,6 +41,9 @@ public:
 	UFUNCTION(BlueprintPure,Category = "EditorActorParamComponent")
 	FString GetCustomParam(const FString& Key,bool& IsValid) const;
 	
+	UFUNCTION(BlueprintCallable,Category = "EditorActorParamComponent")
+	void SetCustomParam(const FString& Key,const FString& Value);
+	
 	//初始化自定义参数，补齐自定义参数字段，不会覆盖已有参数
 	UFUNCTION(BlueprintCallable,Category = "EditorActorParamComponent")
 	TMap<FString,FString> InitCustomParam(TMap<FString,FString> InCustomParam);
