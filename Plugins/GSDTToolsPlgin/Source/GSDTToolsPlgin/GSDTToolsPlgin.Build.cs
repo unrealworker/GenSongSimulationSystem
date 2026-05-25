@@ -9,13 +9,25 @@ public class GSDTToolsPlgin : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[]
 		{
+			Path.Combine(ModuleDirectory, "AGVMap"),
+			Path.Combine(ModuleDirectory, "AGVMap", "Public"),
 			Path.Combine(ModuleDirectory, "GSDispathing", "Public"),
+			Path.Combine(ModuleDirectory, "HTTPRequest", "Public"),
+			Path.Combine(ModuleDirectory, "JsonParser", "Public"),
+			Path.Combine(ModuleDirectory, "MQTTClient", "Public"),
+			Path.Combine(ModuleDirectory, "ScreenShotAndRecording"),
 			Path.Combine(ModuleDirectory, "ScreenShotAndRecording", "Public")
 		});
 
 		PrivateIncludePaths.AddRange(new string[]
 		{
+			Path.Combine(ModuleDirectory, "AGVMap"),
+			Path.Combine(ModuleDirectory, "AGVMap", "Private"),
 			Path.Combine(ModuleDirectory, "GSDispathing", "Private"),
+			Path.Combine(ModuleDirectory, "HTTPRequest", "Private"),
+			Path.Combine(ModuleDirectory, "JsonParser", "Private"),
+			Path.Combine(ModuleDirectory, "MQTTClient", "Private"),
+			Path.Combine(ModuleDirectory, "ScreenShotAndRecording"),
 			Path.Combine(ModuleDirectory, "ScreenShotAndRecording", "Private")
 		});
 
@@ -32,9 +44,12 @@ public class GSDTToolsPlgin : ModuleRules
 			"HTTP",
 			"ImageWrapper",
 			"Json",
+			"JsonUtilities",
 			"MovieSceneCapture",
+			"Networking",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"Sockets"
 		});
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Kismet/BlueprintAsyncActionBase.h"
 #include "GSHttpRequestHandler.h"
+#include "Kismet/BlueprintAsyncActionBase.h"
 #include "GSHttpRequest.generated.h"
 
 UCLASS()

@@ -1,0 +1,1223 @@
+#include "AGVMapActorBase.h"
+
+#include "AGVMapBlueprintLibrary.h"
+#include "AGVMapRenderer.h"
+#include "AGVMapTransformCacheService.h"
+
+#include "Components/ArrowComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/StaticMesh.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float RouteHeightOffset = -0.5f;
+	constexpr float RouteThicknessMultiplier = 1.1f;
+	constexpr int32 MaxPointCodeDigits = 5;
+	constexpr float PointCodeVisibilityUpdateInterval = 0.2f;
+
+	bool ShouldUseMap(int32 MapCode, const TArray<int32>& AllowedMapCodes)
+	{
+		return AllowedMapCodes.IsEmpty() || AllowedMapCodes.Contains(MapCode);
+	}
+
+	FVector BuildGeneratedMapLocation(
+		float X,
+		float Y,
+		float ScaleX,
+		float ScaleY,
+		const FAGVMapCoordinateSystem& CoordinateSystem)
+	{
+		return CoordinateSystem.Origin
+			+ CoordinateSystem.XAxis.GetSafeNormal() * ((X - CoordinateSystem.MapOriginX) * ScaleX)
+			+ CoordinateSystem.YAxis.GetSafeNormal() * ((Y - CoordinateSystem.MapOriginY) * ScaleY);
+	}
+
+	FRotator BuildGeneratedMapRotation(float YawDegrees, const FAGVMapCoordinateSystem& CoordinateSystem)
+	{
+		const float YawRadians = FMath::DegreesToRadians(YawDegrees);
+		const FVector WorldForward =
+			CoordinateSystem.XAxis.GetSafeNormal() * FMath::Cos(YawRadians)
+			+ CoordinateSystem.YAxis.GetSafeNormal() * FMath::Sin(YawRadians);
+
+		return WorldForward.IsNearlyZero() ? FRotator::ZeroRotator : WorldForward.Rotation();
+	}
+
+	bool AddRouteSegmentTransform(
+		const FVector& StartLocation,
+		const FVector& EndLocation,
+		float RoadScale,
+		TArray<FTransform>& OutTransforms,
+		FText& OutError,
+		int64 RoadCode)
+	{
+		const FVector Delta = EndLocation - StartLocation;
+		const float Length = Delta.Size();
+		if (Length <= KINDA_SMALL_NUMBER)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("AGVMap skipped zero length route segment: Road=%lld"), RoadCode);
+			return true;
+		}
+
+		const FVector MidPoint = (StartLocation + EndLocation) * 0.5f;
+		const FRotator Rotation = Delta.Rotation();
+		const FVector Scale(Length, RoadScale * RouteThicknessMultiplier, 1.0f);
+		OutTransforms.Add(FTransform(Rotation, MidPoint + FVector::UpVector * RouteHeightOffset, Scale));
+		return true;
+	}
+
+	bool IsSameRoadPair(const FMapRoad& Road, int64 StartNodeCode, int64 EndNodeCode)
+	{
+		return (Road.startnode == StartNodeCode && Road.endnode == EndNodeCode)
+			|| (Road.startnode == EndNodeCode && Road.endnode == StartNodeCode);
+	}
+
+	bool ResolveSelectedMapOrigin(const FCompleteMapData& MapData, const TArray<int32>& MapCodes, FAGVMapCoordinateSystem& CoordinateSystem)
+	{
+		for (const FMapData& Map : MapData.maps)
+		{
+			if (!ShouldUseMap(Map.code, MapCodes) || Map.nodes.IsEmpty())
+			{
+				continue;
+			}
+
+			CoordinateSystem.MapOriginX = Map.nodes[0].x;
+			CoordinateSystem.MapOriginY = Map.nodes[0].y;
+			return true;
+		}
+
+		return false;
+	}
+
+	bool AreNodeCodeArraysEqual(const TArray<int32>& A, const TArray<int32>& B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			if (A[Index] != B[Index])
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	float CalculatePointCodeWorldSize(int32 CodeLength, float PointScale, float PointCodeScale, const UStaticMesh* PointMesh)
+	{
+		const int32 SafeCodeLength = FMath::Clamp(CodeLength, 1, MaxPointCodeDigits);
+		float PointDiameter = FMath::Max(PointScale * 2.0f, 1.0f);
+		if (PointMesh)
+		{
+			const FBoxSphereBounds MeshBounds = PointMesh->GetBounds();
+			const float MeshDiameter = FMath::Min(MeshBounds.BoxExtent.X, MeshBounds.BoxExtent.Y) * 2.0f;
+			if (MeshDiameter > KINDA_SMALL_NUMBER)
+			{
+				PointDiameter = MeshDiameter * PointScale;
+			}
+		}
+
+		constexpr float TargetFillRatio = 0.78f;
+		constexpr float DigitWidthRatio = 0.62f;
+		const float TargetTextWidth = PointDiameter * TargetFillRatio;
+		const float SizeByWidth = TargetTextWidth / (static_cast<float>(SafeCodeLength) * DigitWidthRatio);
+		return FMath::Max(SizeByWidth * PointCodeScale, 0.1f);
+	}
+
+	bool HasSameMapPose(const FTransform& A, const FTransform& B)
+	{
+		return A.GetLocation().Equals(B.GetLocation()) && A.GetRotation().Equals(B.GetRotation());
+	}
+
+}
+
+AGVMapActorBase::AGVMapActorBase()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PointMeshFinder(TEXT("/Script/Engine.StaticMesh'/GSDTToolsPlgin/Mesh/SM_Point.SM_Point'"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RoadMeshFinder(TEXT("/Script/Engine.StaticMesh'/GSDTToolsPlgin/Mesh/SM_Plane_Line.SM_Plane_Line'"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PointMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RoadMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
+
+	if (PointMaterialFinder.Succeeded())
+	{
+		GenerateConfig.Mat_Point = PointMaterialFinder.Object;
+	}
+	if (RoadMaterialFinder.Succeeded())
+	{
+		GenerateConfig.Mat_Road = RoadMaterialFinder.Object;
+	}
+	DefaultSceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DefaultSceneRoot"));
+	SetRootComponent(DefaultSceneRoot);
+
+	HISM_Point = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Point"));
+	HISM_Point->SetupAttachment(DefaultSceneRoot);
+	HISM_Point->SetMobility(EComponentMobility::Movable);
+	HISM_Point->SetUsingAbsoluteScale(true);
+	if (PointMeshFinder.Succeeded())
+	{
+		HISM_Point->SetStaticMesh(PointMeshFinder.Object);
+	}
+
+	HISM_Road = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Road"));
+	HISM_Road->SetupAttachment(DefaultSceneRoot);
+	HISM_Road->SetMobility(EComponentMobility::Movable);
+	HISM_Road->SetUsingAbsoluteScale(true);
+	if (RoadMeshFinder.Succeeded())
+	{
+		HISM_Road->SetStaticMesh(RoadMeshFinder.Object);
+	}
+
+	Arrow = CreateDefaultSubobject<UArrowComponent>(TEXT("Arrow"));
+	Arrow->SetupAttachment(DefaultSceneRoot);
+
+	Arrow1 = CreateDefaultSubobject<UArrowComponent>(TEXT("Arrow1"));
+	Arrow1->SetupAttachment(DefaultSceneRoot);
+}
+
+void AGVMapActorBase::BeginPlay()
+{
+	Super::BeginPlay();
+}
+
+void AGVMapActorBase::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (bIncrementalInstanceBuildActive)
+	{
+		TickIncrementalInstanceBuild();
+	}
+
+	if (bPointCodeLabelBuildActive)
+	{
+		TickPointCodeLabelBuild();
+	}
+
+	if (!GenerateConfig.bShowPointCode || GeneratedNodeWorldLocationByCode.IsEmpty())
+	{
+		RefreshTickEnabled();
+		return;
+	}
+
+	PointCodeVisibilityUpdateAccumulator += DeltaSeconds;
+	if (PointCodeVisibilityUpdateAccumulator < PointCodeVisibilityUpdateInterval)
+	{
+		return;
+	}
+
+	PointCodeVisibilityUpdateAccumulator = 0.0f;
+	CreateVisiblePointCodeLabelsForCurrentView(CurrentPointCodeLabelBatchSize);
+	UpdatePointCodeLabelVisibility();
+	RefreshTickEnabled();
+}
+
+bool AGVMapActorBase::GetGeneratedNodeWorldLocationByCode(int64 NodeCode, FVector& OutWorldLocation, FAGVMapInfo& OutMapInfo, FText& OutError) const
+{
+	OutMapInfo = FAGVMapInfo();
+
+	if (GeneratedNodeWorldLocationByCode.IsEmpty())
+	{
+		OutWorldLocation = FVector::ZeroVector;
+		OutError = FText::FromString(TEXT("Map has not been generated."));
+		return false;
+	}
+
+	if (GeneratedNodeWorldLocationByCode.Contains(NodeCode))
+	{
+		return GetCurrentNodeWorldLocationByCode(NodeCode, OutWorldLocation, &OutMapInfo, OutError);
+	}
+
+	OutWorldLocation = FVector::ZeroVector;
+	OutError = FText::FromString(TEXT("Node code was not found."));
+	return false;
+}
+
+bool AGVMapActorBase::GetGeneratedMapData(FMapData& OutMapData, FText& OutError) const
+{
+	if (GeneratedMapData.code == 0)
+	{
+		OutMapData = FMapData();
+		OutError = FText::FromString(TEXT("Generated map data is not available."));
+		return false;
+	}
+
+	OutMapData = GeneratedMapData;
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool AGVMapActorBase::ConvertMapCoordinateToWorldLocation(int32 MapX, int32 MapY, FVector& OutWorldLocation, FText& OutError) const
+{
+	if (GeneratedMapData.code == 0)
+	{
+		OutWorldLocation = FVector::ZeroVector;
+		OutError = FText::FromString(TEXT("Map has not been generated."));
+		return false;
+	}
+
+	OutWorldLocation = BuildGeneratedMapLocation(
+		static_cast<float>(MapX),
+		static_cast<float>(MapY),
+		GenerateConfig.ScaleX,
+		GenerateConfig.ScaleY,
+		BuildCurrentCoordinateSystem());
+	OutWorldLocation.Z = GetActorLocation().Z;
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool AGVMapActorBase::ConvertMapPoseToWorldTransform(int32 MapX, int32 MapY, int32 MapYawDegrees, FVector& OutWorldLocation, FRotator& OutWorldRotation, FText& OutError) const
+{
+	if (GeneratedMapData.code == 0)
+	{
+		OutWorldLocation = FVector::ZeroVector;
+		OutWorldRotation = FRotator::ZeroRotator;
+		OutError = FText::FromString(TEXT("Map has not been generated."));
+		return false;
+	}
+
+	// 使用当前 Actor/Arrow 的实时坐标系，保证动态移动或旋转地图后 AGV 位姿同步变化。
+	const FAGVMapCoordinateSystem CurrentCoordinateSystem = BuildCurrentCoordinateSystem();
+	OutWorldLocation = BuildGeneratedMapLocation(
+		static_cast<float>(MapX),
+		static_cast<float>(MapY),
+		GenerateConfig.ScaleX,
+		GenerateConfig.ScaleY,
+		CurrentCoordinateSystem);
+	OutWorldLocation.Z = GetActorLocation().Z;
+	OutWorldRotation = BuildGeneratedMapRotation(static_cast<float>(MapYawDegrees), CurrentCoordinateSystem);
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool AGVMapActorBase::GetGeneratedPointCodeByHitItem(int32 HitItem, int64& OutNodeCode, FText& OutError) const
+{
+	OutNodeCode = 0;
+
+	if (GeneratedPointCodeByInstanceIndex.IsEmpty())
+	{
+		OutError = FText::FromString(TEXT("Point instance code index has not been generated."));
+		return false;
+	}
+
+	if (!GeneratedPointCodeByInstanceIndex.IsValidIndex(HitItem))
+	{
+		OutError = FText::FromString(FString::Printf(TEXT("HitItem %d is not a valid HISM_Point instance index."), HitItem));
+		return false;
+	}
+
+	OutNodeCode = GeneratedPointCodeByInstanceIndex[HitItem];
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& NodeCodes, TArray<FMapRoad>& OutRoads, FText& OutError)
+{
+	OutRoads.Reset();
+
+	if (NodeCodes.IsEmpty())
+	{
+		DestroyRouteComponent(AGVId);
+		OutError = FText::GetEmpty();
+		return true;
+	}
+
+	if (NodeCodes.Num() < 2)
+	{
+		OutError = FText::FromString(TEXT("Route node code array must contain at least two nodes."));
+		return false;
+	}
+
+	const bool bActorTransformUnchanged = HasSameMapPose(LastRouteActorTransform, GetActorTransform());
+	if (bActorTransformUnchanged)
+	{
+		if (const TArray<int32>* LastNodeCodes = LastRouteNodeCodesByAGVId.Find(AGVId))
+		{
+			if (AreNodeCodeArraysEqual(*LastNodeCodes, NodeCodes))
+			{
+				if (const TArray<FMapRoad>* LastRoads = LastRouteRoadsByAGVId.Find(AGVId))
+				{
+					OutRoads = *LastRoads;
+				}
+				OutError = FText::GetEmpty();
+				return true;
+			}
+		}
+	}
+
+	if (LoadedMapData.maps.IsEmpty())
+	{
+		OutError = FText::FromString(TEXT("Map data has not been loaded."));
+		return false;
+	}
+
+	if (GeneratedNodeWorldLocationByCode.IsEmpty())
+	{
+		OutError = FText::FromString(TEXT("Map has not been generated."));
+		return false;
+	}
+
+	TArray<FTransform> RouteTransforms;
+	RouteTransforms.Reserve(NodeCodes.Num() - 1);
+	const FAGVMapCoordinateSystem CurrentCoordinateSystem = BuildCurrentCoordinateSystem();
+
+	for (int32 NodeIndex = 0; NodeIndex < NodeCodes.Num() - 1; ++NodeIndex)
+	{
+		const int64 SegmentStartNodeCode = NodeCodes[NodeIndex];
+		const int64 SegmentEndNodeCode = NodeCodes[NodeIndex + 1];
+
+		const FMapRoad* FoundRoad = nullptr;
+		for (const FMapData& Map : LoadedMapData.maps)
+		{
+			if (!ShouldUseMap(Map.code, GeneratedMapCodes))
+			{
+				continue;
+			}
+
+			for (const FMapRoad& Road : Map.roads)
+			{
+				if (IsSameRoadPair(Road, SegmentStartNodeCode, SegmentEndNodeCode))
+				{
+					FoundRoad = &Road;
+					break;
+				}
+			}
+
+			if (FoundRoad)
+			{
+				break;
+			}
+		}
+
+		if (!FoundRoad)
+		{
+			OutError = FText::FromString(FString::Printf(
+				TEXT("No matching road was found for route segment %lld -> %lld."),
+				SegmentStartNodeCode,
+				SegmentEndNodeCode));
+			return false;
+		}
+
+		FText BuildError;
+		if (FoundRoad->type == 1)
+		{
+			const FVector* StartLocation = GeneratedNodeWorldLocationByCode.Find(FoundRoad->startnode);
+			const FVector* EndLocation = GeneratedNodeWorldLocationByCode.Find(FoundRoad->endnode);
+			if (!StartLocation || !EndLocation)
+			{
+				OutError = FText::FromString(TEXT("Matching road is missing generated node positions."));
+				return false;
+			}
+
+			FVector CurrentStartLocation = FVector::ZeroVector;
+			FVector CurrentEndLocation = FVector::ZeroVector;
+			FText LocationError;
+			if (!GetCurrentNodeWorldLocationByCode(FoundRoad->startnode, CurrentStartLocation, nullptr, LocationError)
+				|| !GetCurrentNodeWorldLocationByCode(FoundRoad->endnode, CurrentEndLocation, nullptr, LocationError))
+			{
+				OutError = LocationError;
+				return false;
+			}
+
+			if (!AddRouteSegmentTransform(CurrentStartLocation, CurrentEndLocation, GenerateConfig.RoadScale, RouteTransforms, BuildError, FoundRoad->code))
+			{
+				OutError = BuildError;
+				return false;
+			}
+		}
+		else if (FoundRoad->type == 3)
+		{
+			TArray<FVector> ControlPointLocations;
+			ControlPointLocations.Reserve(FoundRoad->controlpoints.Num());
+			for (const FMapControlPoint& ControlPoint : FoundRoad->controlpoints)
+			{
+				ControlPointLocations.Add(BuildGeneratedMapLocation(
+					ControlPoint.x,
+					ControlPoint.y,
+					GenerateConfig.ScaleX,
+					GenerateConfig.ScaleY,
+					CurrentCoordinateSystem));
+			}
+
+			TArray<FVector> NURBSLocations = UAGVMapBlueprintLibrary::GenerateNURBSPoints(ControlPointLocations, 0.01, 1000.0);
+			TArray<FVector> SampledLocations = UAGVMapBlueprintLibrary::SampleLocationArray(NURBSLocations, 5);
+			if (SampledLocations.Num() < 2)
+			{
+				OutError = FText::FromString(TEXT("Matching curve road did not generate enough sampled points."));
+				return false;
+			}
+
+			for (int32 Index = 0; Index < SampledLocations.Num() - 1; ++Index)
+			{
+				if (!AddRouteSegmentTransform(SampledLocations[Index], SampledLocations[Index + 1], GenerateConfig.RoadScale, RouteTransforms, BuildError, FoundRoad->code))
+				{
+					OutError = BuildError;
+					return false;
+				}
+			}
+		}
+		else
+		{
+			OutError = FText::FromString(FString::Printf(TEXT("Matching road type %d is not supported."), FoundRoad->type));
+			return false;
+		}
+
+		OutRoads.Add(*FoundRoad);
+	}
+
+	FText ComponentError;
+	UHierarchicalInstancedStaticMeshComponent* RouteComponent = GetOrCreateRouteComponent(AGVId, ComponentError);
+	if (!RouteComponent)
+	{
+		OutError = ComponentError;
+		return false;
+	}
+
+	RouteComponent->ClearInstances();
+	RouteComponent->AddInstances(RouteTransforms, false, true, false);
+
+	LastRouteNodeCodesByAGVId.Add(AGVId, NodeCodes);
+	LastRouteRoadsByAGVId.Add(AGVId, OutRoads);
+	LastRouteActorTransform = GetActorTransform();
+	OutError = FText::GetEmpty();
+
+	UE_LOG(LogTemp, Log, TEXT("DrawRouteByNodeCodesArr succeeded: AGVId=%d Nodes=%d Roads=%d Segments=%d"),
+		AGVId,
+		NodeCodes.Num(),
+		OutRoads.Num(),
+		RouteTransforms.Num());
+
+	return true;
+}
+
+void AGVMapActorBase::ApplyLoadedMapData(const FString& InLoadedMapPath, const FCompleteMapData& InLoadedMapData)
+{
+	LoadedMapPath = InLoadedMapPath;
+	LoadedMapData = InLoadedMapData;
+}
+
+bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
+	const FString& InLoadedMapPath,
+	const FCompleteMapData& InLoadedMapData,
+	int32 MapCode,
+	int32& OutSpawnedCount,
+	FBox& OutBounds,
+	FText& OutError,
+	int32 HISMInstanceBatchSize,
+	int32 PointCodeLabelBatchSize)
+{
+	OutSpawnedCount = 0;
+	OutBounds = FBox(ForceInit);
+	bIncrementalInstanceBuildActive = false;
+	bPointCodeLabelBuildActive = false;
+	PendingPointInstanceTransforms.Reset();
+	PendingRoadInstanceTransforms.Reset();
+	PendingPointCodeLabelNodeCodes.Reset();
+	NextPointInstanceIndex = 0;
+	NextRoadInstanceIndex = 0;
+	NextPointCodeLabelIndex = 0;
+	TotalPendingInstanceCount = 0;
+	SpawnedPendingInstanceCount = 0;
+
+	ApplyLoadedMapData(InLoadedMapPath, InLoadedMapData);
+	GeneratedMapCodes.Reset();
+	GeneratedMapCodes.Add(MapCode);
+	GeneratedMapData = FMapData();
+
+	for (const FMapData& Map : LoadedMapData.maps)
+	{
+		if (Map.code == MapCode)
+		{
+			GeneratedMapData = Map;
+			break;
+		}
+	}
+
+	if (GeneratedMapData.code != MapCode)
+	{
+		OutError = FText::FromString(FString::Printf(TEXT("Map code %d was not found in loaded map data."), MapCode));
+		return false;
+	}
+
+	FAGVMapCoordinateSystem CoordinateSystem;
+	CoordinateSystem.Origin = GetActorLocation();
+	CoordinateSystem.XAxis = Arrow ? Arrow->GetForwardVector() : GetActorForwardVector();
+	CoordinateSystem.YAxis = Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector();
+	CoordinateSystem.ZAxis = FVector::UpVector;
+
+	TSharedPtr<FAGVMapBuiltMapTransforms> BuiltTransforms;
+	bool bTransformCacheHit = false;
+	FString BuildError;
+	if (!FAGVMapTransformCacheService::GetOrBuildTransforms(
+			LoadedMapPath,
+			LoadedMapData,
+			GenerateConfig,
+			GeneratedMapCodes,
+			CoordinateSystem,
+			BuiltTransforms,
+			bTransformCacheHit,
+			BuildError))
+	{
+		OutError = FText::FromString(BuildError);
+		return false;
+	}
+
+	if (!BuiltTransforms.IsValid())
+	{
+		OutError = FText::FromString(TEXT("Built map transforms are invalid."));
+		return false;
+	}
+
+	ApplyGeneratedMapState(
+		BuiltTransforms->NodeWorldLocationByCode,
+		BuiltTransforms->PointCodesByInstanceIndex,
+		BuiltTransforms->CoordinateSystem,
+		BuiltTransforms->MapCodes);
+
+	if (!FAGVMapRenderer::PreparePointInstances(this, GenerateConfig.Mat_Point, GenerateConfig.bEnablePointCollision, BuildError))
+	{
+		OutError = FText::FromString(BuildError);
+		return false;
+	}
+
+	if (!FAGVMapRenderer::PrepareRoadInstances(this, GenerateConfig.Mat_Road, BuildError))
+	{
+		OutError = FText::FromString(BuildError);
+		return false;
+	}
+
+	CurrentHISMInstanceBatchSize = FMath::Max(HISMInstanceBatchSize, 1);
+	CurrentPointCodeLabelBatchSize = FMath::Max(PointCodeLabelBatchSize, 1);
+	PendingPointInstanceTransforms = BuiltTransforms->PointTransforms;
+	PendingRoadInstanceTransforms = BuiltTransforms->RoadTransforms;
+	TotalPendingInstanceCount = PendingPointInstanceTransforms.Num() + PendingRoadInstanceTransforms.Num();
+	bIncrementalInstanceBuildActive = TotalPendingInstanceCount > 0;
+
+	if (!bIncrementalInstanceBuildActive)
+	{
+		StartPointCodeLabelBuild();
+	}
+
+	OutSpawnedCount = TotalPendingInstanceCount;
+	OutBounds = BuiltTransforms->Bounds;
+	OutError = FText::GetEmpty();
+	RefreshTickEnabled();
+	UE_LOG(LogTemp, Log, TEXT("AGVMap actor started incremental map %d: TransformCache=%s, points %d, roads %d, HISM batch %d, label batch %d."),
+		MapCode,
+		bTransformCacheHit ? TEXT("Hit") : TEXT("Miss"),
+		PendingPointInstanceTransforms.Num(),
+		PendingRoadInstanceTransforms.Num(),
+		CurrentHISMInstanceBatchSize,
+		CurrentPointCodeLabelBatchSize);
+	return true;
+}
+
+bool AGVMapActorBase::IsGeneratedMapBuildComplete() const
+{
+	return !bIncrementalInstanceBuildActive && !bPointCodeLabelBuildActive;
+}
+
+float AGVMapActorBase::GetGeneratedMapBuildProgressPercent() const
+{
+	const float InstanceProgress = TotalPendingInstanceCount > 0
+		? static_cast<float>(SpawnedPendingInstanceCount) / static_cast<float>(TotalPendingInstanceCount)
+		: 1.0f;
+	const float LabelProgress = PendingPointCodeLabelNodeCodes.Num() > 0
+		? static_cast<float>(NextPointCodeLabelIndex) / static_cast<float>(PendingPointCodeLabelNodeCodes.Num())
+		: 1.0f;
+
+	return FMath::Clamp((InstanceProgress * 85.0f) + (LabelProgress * 15.0f), 0.0f, 100.0f);
+}
+
+void AGVMapActorBase::ApplyGeneratedMapState(
+	const TMap<int64, FVector>& InNodeWorldLocationByCode,
+	const TArray<int64>& InPointCodesByInstanceIndex,
+	const FAGVMapCoordinateSystem& InCoordinateSystem,
+	const TArray<int32>& InGeneratedMapCodes)
+{
+	GeneratedNodeWorldLocationByCode = InNodeWorldLocationByCode;
+	GeneratedPointCodeByInstanceIndex = InPointCodesByInstanceIndex;
+	GeneratedCoordinateSystem = InCoordinateSystem;
+	GeneratedMapCodes = InGeneratedMapCodes;
+	DestroyAllRouteComponents();
+	ClearPointCodeLabels();
+}
+
+void AGVMapActorBase::RebuildPointCodeLabels()
+{
+	BuildPointCodeLabels();
+}
+
+UHierarchicalInstancedStaticMeshComponent* AGVMapActorBase::GetOrCreateRouteComponent(int32 AGVId, FText& OutError)
+{
+	if (TObjectPtr<UHierarchicalInstancedStaticMeshComponent>* ExistingComponent = RouteComponentByAGVId.Find(AGVId))
+	{
+		if (ExistingComponent->Get())
+		{
+			OutError = FText::GetEmpty();
+			return ExistingComponent->Get();
+		}
+	}
+
+	if (!DefaultSceneRoot)
+	{
+		OutError = FText::FromString(TEXT("DefaultSceneRoot is not available."));
+		return nullptr;
+	}
+
+	UStaticMesh* RouteMesh = HISM_Road ? HISM_Road->GetStaticMesh() : nullptr;
+	if (!RouteMesh)
+	{
+		OutError = FText::FromString(TEXT("Route static mesh is not available."));
+		return nullptr;
+	}
+
+	const FName RouteComponentName(*FString::Printf(TEXT("HISM_Route_%d"), AGVId));
+	UHierarchicalInstancedStaticMeshComponent* RouteComponent = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, RouteComponentName);
+	if (!RouteComponent)
+	{
+		OutError = FText::FromString(TEXT("Failed to create route HISM component."));
+		return nullptr;
+	}
+
+	RouteComponent->SetMobility(EComponentMobility::Movable);
+	RouteComponent->SetUsingAbsoluteScale(true);
+	RouteComponent->SetStaticMesh(RouteMesh);
+	RouteComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RouteComponent->SetCanEverAffectNavigation(false);
+	RouteComponent->SetCastShadow(false);
+
+	UMaterialInterface* RouteMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_RoutRoad.Mat_RoutRoad'"));
+	if (RouteMaterial)
+	{
+		RouteComponent->SetMaterial(0, RouteMaterial);
+	}
+
+	RouteComponent->SetupAttachment(DefaultSceneRoot);
+	RouteComponent->RegisterComponent();
+
+	RouteComponentByAGVId.Add(AGVId, RouteComponent);
+	OutError = FText::GetEmpty();
+	return RouteComponent;
+}
+
+void AGVMapActorBase::DestroyRouteComponent(int32 AGVId)
+{
+	if (TObjectPtr<UHierarchicalInstancedStaticMeshComponent>* ExistingComponent = RouteComponentByAGVId.Find(AGVId))
+	{
+		if (UHierarchicalInstancedStaticMeshComponent* RouteComponent = ExistingComponent->Get())
+		{
+			RouteComponent->ClearInstances();
+			RouteComponent->DestroyComponent();
+		}
+	}
+
+	RouteComponentByAGVId.Remove(AGVId);
+	LastRouteNodeCodesByAGVId.Remove(AGVId);
+	LastRouteRoadsByAGVId.Remove(AGVId);
+}
+
+void AGVMapActorBase::DestroyAllRouteComponents()
+{
+	for (TPair<int32, TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>& RoutePair : RouteComponentByAGVId)
+	{
+		if (UHierarchicalInstancedStaticMeshComponent* RouteComponent = RoutePair.Value.Get())
+		{
+			RouteComponent->ClearInstances();
+			RouteComponent->DestroyComponent();
+		}
+	}
+
+	RouteComponentByAGVId.Reset();
+	LastRouteNodeCodesByAGVId.Reset();
+	LastRouteRoadsByAGVId.Reset();
+}
+
+void AGVMapActorBase::BuildPointCodeLabels()
+{
+	ClearPointCodeLabels();
+	StartPointCodeLabelBuild();
+}
+
+void AGVMapActorBase::StartPointCodeLabelBuild()
+{
+	ClearPointCodeLabels();
+
+	if (!GenerateConfig.bShowPointCode || !DefaultSceneRoot)
+	{
+		bPointCodeLabelBuildActive = false;
+		RefreshTickEnabled();
+		return;
+	}
+
+	if (GeneratedNodeWorldLocationByCode.IsEmpty())
+	{
+		bPointCodeLabelBuildActive = false;
+		RefreshTickEnabled();
+		return;
+	}
+
+	PendingPointCodeLabelNodeCodes.Reset();
+	PendingPointCodeLabelNodeCodes.Reserve(GeneratedNodeWorldLocationByCode.Num());
+	for (const TPair<int64, FVector>& NodePair : GeneratedNodeWorldLocationByCode)
+	{
+		PendingPointCodeLabelNodeCodes.Add(NodePair.Key);
+	}
+
+	NextPointCodeLabelIndex = 0;
+	bPointCodeLabelBuildActive = !PendingPointCodeLabelNodeCodes.IsEmpty();
+	LastPointCodeActorTransform = GetActorTransform();
+	RefreshTickEnabled();
+}
+
+void AGVMapActorBase::TickPointCodeLabelBuild()
+{
+	if (!bPointCodeLabelBuildActive)
+	{
+		return;
+	}
+
+	const int32 EndIndex = FMath::Min(NextPointCodeLabelIndex + CurrentPointCodeLabelBatchSize, PendingPointCodeLabelNodeCodes.Num());
+	for (; NextPointCodeLabelIndex < EndIndex; ++NextPointCodeLabelIndex)
+	{
+		FVector CurrentNodeLocation = FVector::ZeroVector;
+		FText LocationError;
+		const int64 NodeCode = PendingPointCodeLabelNodeCodes[NextPointCodeLabelIndex];
+		if (!GetCurrentNodeWorldLocationByCode(NodeCode, CurrentNodeLocation, nullptr, LocationError))
+		{
+			continue;
+		}
+
+		if (!IsNodeLocationInViewport(CurrentNodeLocation))
+		{
+			continue;
+		}
+
+		if (CreatePointCodeLabelComponent(NodeCode, CurrentNodeLocation))
+		{
+			CreatedPointCodeLabelNodeCodes.Add(NodeCode);
+		}
+	}
+
+	if (NextPointCodeLabelIndex >= PendingPointCodeLabelNodeCodes.Num())
+	{
+		bPointCodeLabelBuildActive = false;
+		UE_LOG(LogTemp, Log, TEXT("AGVMap visible point code labels built: %d / %d."),
+			PointCodeTextComponents.Num(),
+			PendingPointCodeLabelNodeCodes.Num());
+		UpdatePointCodeLabelVisibility();
+	}
+}
+
+void AGVMapActorBase::ClearPointCodeLabels()
+{
+	for (TObjectPtr<UTextRenderComponent>& TextComponent : PointCodeTextComponents)
+	{
+		if (TextComponent)
+		{
+			TextComponent->DestroyComponent();
+		}
+	}
+
+	PointCodeTextComponents.Reset();
+	CreatedPointCodeLabelNodeCodes.Reset();
+	PointCodeVisibilityUpdateAccumulator = 0.0f;
+	LastPointCodeActorTransform = FTransform::Identity;
+	PendingPointCodeLabelNodeCodes.Reset();
+	NextPointCodeLabelIndex = 0;
+	NextVisiblePointCodeRefreshIndex = 0;
+	bPointCodeLabelBuildActive = false;
+	RefreshTickEnabled();
+}
+
+void AGVMapActorBase::UpdatePointCodeLabelVisibility()
+{
+	if (!HasSameMapPose(LastPointCodeActorTransform, GetActorTransform()))
+	{
+		BuildPointCodeLabels();
+		return;
+	}
+
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	if (!PlayerController)
+	{
+		return;
+	}
+
+	int32 ViewportSizeX = 0;
+	int32 ViewportSizeY = 0;
+	PlayerController->GetViewportSize(ViewportSizeX, ViewportSizeY);
+	if (ViewportSizeX <= 0 || ViewportSizeY <= 0)
+	{
+		return;
+	}
+
+	constexpr float ScreenPadding = 32.0f;
+	for (TObjectPtr<UTextRenderComponent>& TextComponent : PointCodeTextComponents)
+	{
+		if (!TextComponent)
+		{
+			continue;
+		}
+
+		FVector2D ScreenPosition = FVector2D::ZeroVector;
+		const bool bProjected = UGameplayStatics::ProjectWorldToScreen(
+			PlayerController,
+			TextComponent->GetComponentLocation(),
+			ScreenPosition,
+			true);
+
+		const bool bInScreen =
+			bProjected
+			&& ScreenPosition.X >= -ScreenPadding
+			&& ScreenPosition.Y >= -ScreenPadding
+			&& ScreenPosition.X <= static_cast<float>(ViewportSizeX) + ScreenPadding
+			&& ScreenPosition.Y <= static_cast<float>(ViewportSizeY) + ScreenPadding;
+
+		TextComponent->SetVisibility(bInScreen, true);
+	}
+}
+
+void AGVMapActorBase::TickIncrementalInstanceBuild()
+{
+	if (!bIncrementalInstanceBuildActive)
+	{
+		return;
+	}
+
+	int32 RemainingBatchCount = CurrentHISMInstanceBatchSize;
+	if (HISM_Point && NextPointInstanceIndex < PendingPointInstanceTransforms.Num() && RemainingBatchCount > 0)
+	{
+		const int32 AddCount = FMath::Min(RemainingBatchCount, PendingPointInstanceTransforms.Num() - NextPointInstanceIndex);
+		TArray<FTransform> BatchTransforms;
+		BatchTransforms.Reserve(AddCount);
+		for (int32 Index = 0; Index < AddCount; ++Index)
+		{
+			BatchTransforms.Add(PendingPointInstanceTransforms[NextPointInstanceIndex + Index]);
+		}
+
+		HISM_Point->AddInstances(BatchTransforms, false, true, false);
+		NextPointInstanceIndex += AddCount;
+		SpawnedPendingInstanceCount += AddCount;
+		RemainingBatchCount -= AddCount;
+	}
+
+	if (HISM_Road && NextRoadInstanceIndex < PendingRoadInstanceTransforms.Num() && RemainingBatchCount > 0)
+	{
+		const int32 AddCount = FMath::Min(RemainingBatchCount, PendingRoadInstanceTransforms.Num() - NextRoadInstanceIndex);
+		TArray<FTransform> BatchTransforms;
+		BatchTransforms.Reserve(AddCount);
+		for (int32 Index = 0; Index < AddCount; ++Index)
+		{
+			BatchTransforms.Add(PendingRoadInstanceTransforms[NextRoadInstanceIndex + Index]);
+		}
+
+		HISM_Road->AddInstances(BatchTransforms, false, true, false);
+		NextRoadInstanceIndex += AddCount;
+		SpawnedPendingInstanceCount += AddCount;
+	}
+
+	if (NextPointInstanceIndex >= PendingPointInstanceTransforms.Num()
+		&& NextRoadInstanceIndex >= PendingRoadInstanceTransforms.Num())
+	{
+		bIncrementalInstanceBuildActive = false;
+		PendingPointInstanceTransforms.Reset();
+		PendingRoadInstanceTransforms.Reset();
+		StartPointCodeLabelBuild();
+	}
+}
+
+void AGVMapActorBase::RefreshTickEnabled()
+{
+	const bool bNeedsTick =
+		bIncrementalInstanceBuildActive
+		|| bPointCodeLabelBuildActive
+		|| (GenerateConfig.bShowPointCode && !GeneratedNodeWorldLocationByCode.IsEmpty());
+	SetActorTickEnabled(bNeedsTick);
+}
+
+bool AGVMapActorBase::IsNodeLocationInViewport(const FVector& WorldLocation) const
+{
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	if (!PlayerController)
+	{
+		return false;
+	}
+
+	int32 ViewportSizeX = 0;
+	int32 ViewportSizeY = 0;
+	PlayerController->GetViewportSize(ViewportSizeX, ViewportSizeY);
+	if (ViewportSizeX <= 0 || ViewportSizeY <= 0)
+	{
+		return false;
+	}
+
+	FVector2D ScreenPosition = FVector2D::ZeroVector;
+	const bool bProjected = UGameplayStatics::ProjectWorldToScreen(PlayerController, WorldLocation, ScreenPosition, true);
+	constexpr float ScreenPadding = 32.0f;
+	return bProjected
+		&& ScreenPosition.X >= -ScreenPadding
+		&& ScreenPosition.Y >= -ScreenPadding
+		&& ScreenPosition.X <= static_cast<float>(ViewportSizeX) + ScreenPadding
+		&& ScreenPosition.Y <= static_cast<float>(ViewportSizeY) + ScreenPadding;
+}
+
+UTextRenderComponent* AGVMapActorBase::CreatePointCodeLabelComponent(int64 NodeCode, const FVector& WorldLocation)
+{
+	if (CreatedPointCodeLabelNodeCodes.Contains(NodeCode))
+	{
+		return nullptr;
+	}
+
+	if (!DefaultSceneRoot)
+	{
+		return nullptr;
+	}
+
+	const FString CodeText = FString::Printf(TEXT("%lld"), NodeCode);
+	const FName ComponentName(*FString::Printf(TEXT("PointCode_%lld"), NodeCode));
+	UTextRenderComponent* TextComponent = NewObject<UTextRenderComponent>(this, ComponentName);
+	if (!TextComponent)
+	{
+		return nullptr;
+	}
+
+	TextComponent->SetMobility(EComponentMobility::Movable);
+	TextComponent->SetUsingAbsoluteScale(true);
+	TextComponent->SetText(FText::FromString(CodeText));
+	TextComponent->SetTextRenderColor(GenerateConfig.PointCodeColor);
+	TextComponent->SetHorizontalAlignment(EHTA_Center);
+	TextComponent->SetVerticalAlignment(EVRTA_TextCenter);
+	TextComponent->SetWorldSize(CalculatePointCodeWorldSize(CodeText.Len(), GenerateConfig.PointScale, GenerateConfig.PointCodeScale, HISM_Point ? HISM_Point->GetStaticMesh() : nullptr));
+	TextComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	TextComponent->SetCanEverAffectNavigation(false);
+	TextComponent->SetCastShadow(false);
+	TextComponent->SetupAttachment(DefaultSceneRoot);
+	TextComponent->RegisterComponent();
+
+	TextComponent->SetWorldLocation(WorldLocation + FVector::UpVector * GenerateConfig.PointCodeHeightOffset);
+	TextComponent->SetWorldRotation(FRotator(90.0f, 0.0f, 0.0f));
+
+	PointCodeTextComponents.Add(TextComponent);
+	return TextComponent;
+}
+
+void AGVMapActorBase::CreateVisiblePointCodeLabelsForCurrentView(int32 MaxNodesToScan)
+{
+	if (!GenerateConfig.bShowPointCode || GeneratedNodeWorldLocationByCode.IsEmpty())
+	{
+		return;
+	}
+
+	if (PendingPointCodeLabelNodeCodes.IsEmpty())
+	{
+		PendingPointCodeLabelNodeCodes.Reserve(GeneratedNodeWorldLocationByCode.Num());
+		for (const TPair<int64, FVector>& NodePair : GeneratedNodeWorldLocationByCode)
+		{
+			PendingPointCodeLabelNodeCodes.Add(NodePair.Key);
+		}
+	}
+
+	const int32 NodeCount = PendingPointCodeLabelNodeCodes.Num();
+	if (NodeCount <= 0)
+	{
+		return;
+	}
+
+	const int32 ScanCount = FMath::Min(FMath::Max(MaxNodesToScan, 1), NodeCount);
+	for (int32 ScanIndex = 0; ScanIndex < ScanCount; ++ScanIndex)
+	{
+		if (NextVisiblePointCodeRefreshIndex >= NodeCount)
+		{
+			NextVisiblePointCodeRefreshIndex = 0;
+		}
+
+		const int64 NodeCode = PendingPointCodeLabelNodeCodes[NextVisiblePointCodeRefreshIndex++];
+		if (CreatedPointCodeLabelNodeCodes.Contains(NodeCode))
+		{
+			continue;
+		}
+
+		FVector CurrentNodeLocation = FVector::ZeroVector;
+		FText LocationError;
+		if (!GetCurrentNodeWorldLocationByCode(NodeCode, CurrentNodeLocation, nullptr, LocationError))
+		{
+			continue;
+		}
+
+		if (IsNodeLocationInViewport(CurrentNodeLocation) && CreatePointCodeLabelComponent(NodeCode, CurrentNodeLocation))
+		{
+			CreatedPointCodeLabelNodeCodes.Add(NodeCode);
+		}
+	}
+}
+
+FAGVMapCoordinateSystem AGVMapActorBase::BuildCurrentCoordinateSystem() const
+{
+	FAGVMapCoordinateSystem CurrentCoordinateSystem = GeneratedCoordinateSystem;
+	CurrentCoordinateSystem.Origin = GetActorLocation();
+	CurrentCoordinateSystem.XAxis = Arrow ? Arrow->GetForwardVector() : GetActorForwardVector();
+	CurrentCoordinateSystem.YAxis = Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector();
+	CurrentCoordinateSystem.ZAxis = FVector::UpVector;
+	return CurrentCoordinateSystem;
+}
+
+bool AGVMapActorBase::GetCurrentNodeWorldLocationByCode(int64 NodeCode, FVector& OutWorldLocation, FAGVMapInfo* OutMapInfo, FText& OutError) const
+{
+	for (const FMapData& Map : LoadedMapData.maps)
+	{
+		if (!ShouldUseMap(Map.code, GeneratedMapCodes))
+		{
+			continue;
+		}
+
+		for (const FMapNode& Node : Map.nodes)
+		{
+			if (Node.code == NodeCode)
+			{
+				OutWorldLocation = BuildGeneratedMapLocation(
+					Node.x,
+					Node.y,
+					GenerateConfig.ScaleX,
+					GenerateConfig.ScaleY,
+					BuildCurrentCoordinateSystem());
+
+				if (OutMapInfo)
+				{
+					OutMapInfo->Code = Map.code;
+					OutMapInfo->Name = Map.name;
+					OutMapInfo->Floor = Map.floor;
+				}
+
+				OutError = FText::GetEmpty();
+				return true;
+			}
+		}
+	}
+
+	OutWorldLocation = FVector::ZeroVector;
+	if (OutMapInfo)
+	{
+		*OutMapInfo = FAGVMapInfo();
+	}
+	OutError = FText::FromString(TEXT("Node code was not found."));
+	return false;
+}
+
+bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
+{
+	if (LoadedMapPath.IsEmpty() || LoadedMapData.maps.IsEmpty())
+	{
+		OutError = FText::FromString(TEXT("Map data has not been loaded."));
+		return false;
+	}
+
+	bIncrementalInstanceBuildActive = false;
+	bPointCodeLabelBuildActive = false;
+	PendingPointInstanceTransforms.Reset();
+	PendingRoadInstanceTransforms.Reset();
+	PendingPointCodeLabelNodeCodes.Reset();
+	NextPointInstanceIndex = 0;
+	NextRoadInstanceIndex = 0;
+	NextPointCodeLabelIndex = 0;
+	NextVisiblePointCodeRefreshIndex = 0;
+	TotalPendingInstanceCount = 0;
+	SpawnedPendingInstanceCount = 0;
+
+	FAGVMapCoordinateSystem CoordinateSystem;
+	CoordinateSystem.Origin = GetActorLocation();
+	CoordinateSystem.XAxis = Arrow ? Arrow->GetForwardVector() : GetActorForwardVector();
+	CoordinateSystem.YAxis = Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector();
+	CoordinateSystem.ZAxis = FVector::UpVector;
+
+	if (!ResolveSelectedMapOrigin(LoadedMapData, GeneratedMapCodes, CoordinateSystem))
+	{
+		OutError = FText::FromString(TEXT("No origin node was found in the selected map data."));
+		return false;
+	}
+
+	FString RebuildError;
+	TArray<FTransform> PointTransforms;
+	TArray<int64> PointCodesByInstanceIndex;
+	const TArray<int32> RebuildMapCodes = GeneratedMapCodes;
+	if (!FAGVMapRebuilder::BuildPointTransforms(
+			LoadedMapData,
+			RebuildMapCodes,
+			GenerateConfig.ScaleX,
+			GenerateConfig.ScaleY,
+			GenerateConfig.PointScale,
+			CoordinateSystem,
+			PointTransforms,
+			PointCodesByInstanceIndex,
+			RebuildError))
+	{
+		OutError = FText::FromString(RebuildError);
+		return false;
+	}
+
+	TMap<int64, FVector> PointLocationByCode;
+	if (!FAGVMapRebuilder::BuildNodeLocationMap(
+			LoadedMapData,
+			RebuildMapCodes,
+			GenerateConfig.ScaleX,
+			GenerateConfig.ScaleY,
+			CoordinateSystem,
+			PointLocationByCode,
+			RebuildError))
+	{
+		OutError = FText::FromString(RebuildError);
+		return false;
+	}
+
+	TArray<FTransform> RoadTransforms;
+	if (!FAGVMapRebuilder::BuildRoadTransforms(
+			LoadedMapData,
+			RebuildMapCodes,
+			GenerateConfig.ScaleX,
+			GenerateConfig.ScaleY,
+			GenerateConfig.RoadScale,
+			CoordinateSystem,
+			PointLocationByCode,
+			RoadTransforms,
+			RebuildError))
+	{
+		OutError = FText::FromString(RebuildError);
+		return false;
+	}
+
+	int32 SpawnedPointCount = 0;
+	if (!FAGVMapRenderer::ApplyPointInstances(this, PointTransforms, GenerateConfig.Mat_Point, SpawnedPointCount, RebuildError))
+	{
+		OutError = FText::FromString(RebuildError);
+		return false;
+	}
+
+	int32 SpawnedRoadCount = 0;
+	if (!FAGVMapRenderer::ApplyRoadInstances(this, RoadTransforms, GenerateConfig.Mat_Road, SpawnedRoadCount, RebuildError))
+	{
+		OutError = FText::FromString(RebuildError);
+		return false;
+	}
+
+	ApplyGeneratedMapState(
+		PointLocationByCode,
+		PointCodesByInstanceIndex,
+		CoordinateSystem,
+		RebuildMapCodes);
+	BuildPointCodeLabels();
+
+	OutError = FText::GetEmpty();
+	UE_LOG(LogTemp, Log, TEXT("AGVMap config rebuild succeeded: points %d, roads %d."), SpawnedPointCount, SpawnedRoadCount);
+	return true;
+}

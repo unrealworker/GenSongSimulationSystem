@@ -1,0 +1,344 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "GS_AGVMapTypes.h"
+#include "AGVMapRebuilder.h"
+#include "AGVMapActorBase.generated.h"
+
+class UArrowComponent;
+class UHierarchicalInstancedStaticMeshComponent;
+class UMaterialInterface;
+class USceneComponent;
+class UTextRenderComponent;
+
+USTRUCT(BlueprintType)
+struct FAGVMapInfo
+{
+	GENERATED_BODY()
+
+	/** 地图 code 编码。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	int32 Code = 0;
+
+	/** 地图名称。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	FString Name;
+
+	/** 地图所在楼层。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	int32 Floor = 1;
+};
+
+USTRUCT(BlueprintType)
+struct FAGVMapSpawnResult
+{
+	GENERATED_BODY()
+
+	/** 本次地图生成出的点和线实例总数。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	int32 SpawnedCount = 0;
+
+	/** 生成失败或解析失败时返回的错误原因。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	FText Error;
+
+	/** 当前生成进度，范围 0 到 100。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	float ProgressPercent = 0.0f;
+
+	/** JSON 中解析到的地图基础信息数组。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TArray<FAGVMapInfo> MapInfos;
+
+	/** JSON 中 typeagv 字段解析出的 AGV 类型信息。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TArray<FTypeAGV> TypeAGVInfos;
+
+	/** JSON 中 typepallets 字段解析出的托盘类型信息。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TArray<FTypePallet> TypePalletInfos;
+
+	/** 本次生成地图的二维包围范围中心点。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	FVector BoundsCenter = FVector::ZeroVector;
+
+	/** 本次生成地图二维包围范围的对角线长度。 */
+	UPROPERTY(BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	float BoundsDiagonalLength = 0.0f;
+};
+
+USTRUCT(BlueprintType)
+struct FAGVMapGenerateConfig
+{
+	GENERATED_BODY()
+
+	/** 生成地图点实例时使用的材质。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TObjectPtr<UMaterialInterface> Mat_Point = nullptr;
+
+	/** 生成地图道路实例时使用的材质。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TObjectPtr<UMaterialInterface> Mat_Road = nullptr;
+
+	/** JSON 地图 X 坐标转换到世界坐标时使用的缩放比例。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	float ScaleX = 0.1f;
+
+	/** JSON 地图 Y 坐标转换到世界坐标时使用的缩放比例。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	float ScaleY = 0.1f;
+
+	/** 点实例模型的统一缩放值。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	float PointScale = 4.0f;
+
+	/** 是否开启点实例组件的 Query 碰撞，用于射线检测 HISM_Point。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	bool bEnablePointCollision = true;
+
+	/** 道路实例模型的 Y 轴粗细缩放值。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	float RoadScale = 1.0f;
+
+	/** 是否在每个点上显示点 code。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|PointCode")
+	bool bShowPointCode = true;
+
+	/** 点 code 文字大小系数；最终大小会结合 PointScale 和 code 长度自动压缩。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|PointCode", meta = (ClampMin = "0.01"))
+	float PointCodeScale = 1.0f;
+
+	/** 点 code 文字相对点中心的高度偏移，用于避免和点模型重叠闪烁。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|PointCode")
+	float PointCodeHeightOffset = 1.0f;
+
+	/** 点 code 文字颜色。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|PointCode")
+	FColor PointCodeColor = FColor::White;
+
+};
+
+UCLASS(BlueprintType, Blueprintable)
+class GSDTTOOLSPLGIN_API AGVMapActorBase : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AGVMapActorBase();
+
+	/** 控制地图点、道路、坐标缩放和材质的生成参数。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	FAGVMapGenerateConfig GenerateConfig;
+
+	/** 按点 code 查询已生成地图中该点的世界坐标和所属地图信息。 */
+	bool GetGeneratedNodeWorldLocationByCode(int64 NodeCode, FVector& OutWorldLocation, FAGVMapInfo& OutMapInfo, FText& OutError) const;
+
+	/** 获取当前 Actor 对应的完整 FMapData 地图信息。 */
+	UFUNCTION(BlueprintPure, Category = "GSDT Tools|AGVMap")
+	bool GetGeneratedMapData(FMapData& OutMapData, FText& OutError) const;
+
+	/** 将地图原始坐标转换到当前地图 Actor 的世界坐标，Z 使用当前地图 Actor 的 Z。 */
+	bool ConvertMapCoordinateToWorldLocation(int32 MapX, int32 MapY, FVector& OutWorldLocation, FText& OutError) const;
+
+	/** 将地图原始坐标和地图局部角度转换到当前地图 Actor 的世界位置和世界朝向。 */
+	bool ConvertMapPoseToWorldTransform(int32 MapX, int32 MapY, int32 MapYawDegrees, FVector& OutWorldLocation, FRotator& OutWorldRotation, FText& OutError) const;
+
+	/**
+	 * 根据 HISM_Point 射线命中的 HitItem 实例索引获取点 code。
+	 * @param HitItem HitResult.HitItem 返回的 HISM 实例索引。
+	 * @param OutNodeCode 输出命中的点 code。
+	 * @param OutError 输出失败原因。
+	 * @return 查询成功时返回 true。
+	 */
+	bool GetGeneratedPointCodeByHitItem(int32 HitItem, int64& OutNodeCode, FText& OutError) const;
+
+	/** 按 AGVId 和点编码数组动态创建或更新一条路线高亮；点数组为空时销毁该 AGVId 的路线组件。 */
+	bool DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& NodeCodes, TArray<FMapRoad>& OutRoads, FText& OutError);
+
+	void ApplyLoadedMapData(const FString& InLoadedMapPath, const FCompleteMapData& InLoadedMapData);
+
+	bool BuildGeneratedMapFromLoadedData(
+		const FString& InLoadedMapPath,
+		const FCompleteMapData& InLoadedMapData,
+		int32 MapCode,
+		int32& OutSpawnedCount,
+		FBox& OutBounds,
+		FText& OutError,
+		int32 HISMInstanceBatchSize = 2000,
+		int32 PointCodeLabelBatchSize = 100);
+
+	bool RebuildGeneratedMapFromCurrentState(FText& OutError);
+
+	/** 当前地图 Actor 的分帧生成是否已经完成。 */
+	bool IsGeneratedMapBuildComplete() const;
+
+	/** 当前地图 Actor 的分帧生成进度，范围 0 到 100。 */
+	float GetGeneratedMapBuildProgressPercent() const;
+
+	/**
+	 * 将生成完成后的查询状态写回 Actor。
+	 * @param InNodeWorldLocationByCode 点 code 到世界坐标的查询表。
+	 * @param InCoordinateSystem 本次生成使用的坐标系。
+	 * @param InGeneratedMapCodes 本次生成包含的地图 code 数组。
+	 */
+	void ApplyGeneratedMapState(
+		const TMap<int64, FVector>& InNodeWorldLocationByCode,
+		const TArray<int64>& InPointCodesByInstanceIndex,
+		const FAGVMapCoordinateSystem& InCoordinateSystem,
+		const TArray<int32>& InGeneratedMapCodes);
+
+	/** 在地图实例生成完成后刷新点 code 文本标签。 */
+	void RebuildPointCodeLabels();
+
+	/** AGV 地图 Actor 的默认根组件。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USceneComponent> DefaultSceneRoot;
+
+	/** 用于批量绘制地图点的 HISM 组件。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> HISM_Point;
+
+	/** 用于批量绘制地图道路的 HISM 组件。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> HISM_Road;
+
+	/** 地图 JSON 的 X 坐标会沿该箭头方向生成。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UArrowComponent> Arrow;
+
+	/** 地图 JSON 的 Y 坐标会沿该箭头方向生成。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UArrowComponent> Arrow1;
+
+protected:
+	/** Actor 开始运行时执行默认初始化。 */
+	virtual void BeginPlay() override;
+
+	/** 低频更新点 code 文本的镜头范围可见性。 */
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	FString LoadedMapPath;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	FCompleteMapData LoadedMapData;
+
+	/** 当前 Actor 生成并管理的单张地图数据。 */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	FMapData GeneratedMapData;
+
+	TMap<int64, FVector> GeneratedNodeWorldLocationByCode;
+
+	TArray<int64> GeneratedPointCodeByInstanceIndex;
+
+	FAGVMapCoordinateSystem GeneratedCoordinateSystem;
+
+	TArray<int32> GeneratedMapCodes;
+
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> RouteComponentByAGVId;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextRenderComponent>> PointCodeTextComponents;
+
+	float PointCodeVisibilityUpdateAccumulator = 0.0f;
+
+	FTransform LastPointCodeActorTransform = FTransform::Identity;
+
+	/** 每帧写入 HISM 的最大实例数量。 */
+	int32 CurrentHISMInstanceBatchSize = 2000;
+
+	/** 每帧扫描和创建点码的最大节点数量。 */
+	int32 CurrentPointCodeLabelBatchSize = 100;
+
+	/** 正在等待分帧写入的点实例 Transform。 */
+	TArray<FTransform> PendingPointInstanceTransforms;
+
+	/** 正在等待分帧写入的道路实例 Transform。 */
+	TArray<FTransform> PendingRoadInstanceTransforms;
+
+	/** 下一批要写入的点实例下标。 */
+	int32 NextPointInstanceIndex = 0;
+
+	/** 下一批要写入的道路实例下标。 */
+	int32 NextRoadInstanceIndex = 0;
+
+	/** 本次 HISM 分帧任务的总实例数量。 */
+	int32 TotalPendingInstanceCount = 0;
+
+	/** 本次 HISM 分帧任务已经写入的实例数量。 */
+	int32 SpawnedPendingInstanceCount = 0;
+
+	/** HISM 实例是否仍在分帧写入。 */
+	bool bIncrementalInstanceBuildActive = false;
+
+	/** 点码是否仍在延后分帧初始化。 */
+	bool bPointCodeLabelBuildActive = false;
+
+	/** 初次点码视野扫描的节点列表。 */
+	TArray<int64> PendingPointCodeLabelNodeCodes;
+
+	/** 初次点码视野扫描的下一个节点下标。 */
+	int32 NextPointCodeLabelIndex = 0;
+
+	/** 已经创建过点码组件的节点集合，避免相机移动时重复创建。 */
+	TSet<int64> CreatedPointCodeLabelNodeCodes;
+
+	/** 低频视野刷新时继续扫描的节点下标。 */
+	int32 NextVisiblePointCodeRefreshIndex = 0;
+
+	TMap<int32, TArray<int32>> LastRouteNodeCodesByAGVId;
+
+	TMap<int32, TArray<FMapRoad>> LastRouteRoadsByAGVId;
+
+	FTransform LastRouteActorTransform = FTransform::Identity;
+
+	/**
+	 * 获取或创建指定 AGVId 对应的动态路线 HISM 组件。
+	 * @param AGVId AGV 编号。
+	 * @param OutError 输出失败原因。
+	 * @return 成功时返回路线组件指针。
+	 */
+	UHierarchicalInstancedStaticMeshComponent* GetOrCreateRouteComponent(int32 AGVId, FText& OutError);
+
+	/** 销毁指定 AGVId 对应的动态路线组件。 */
+	void DestroyRouteComponent(int32 AGVId);
+
+	/** 销毁当前 Actor 上全部动态路线组件。 */
+	void DestroyAllRouteComponents();
+
+	/** 根据已生成点位置创建点 code 文本组件。 */
+	void BuildPointCodeLabels();
+
+	/** 清理全部点 code 文本组件。 */
+	void ClearPointCodeLabels();
+
+	/** 根据当前玩家相机视口隐藏镜头外的点 code 文本。 */
+	void UpdatePointCodeLabelVisibility();
+
+	/** 相机移动后按批量补建新进入视野的点 code 文本。 */
+	void CreateVisiblePointCodeLabelsForCurrentView(int32 MaxNodesToScan);
+
+	/** 每帧分批写入点和线 HISM 实例。 */
+	void TickIncrementalInstanceBuild();
+
+	/** 开始延后、按视野分帧创建点 code 文本。 */
+	void StartPointCodeLabelBuild();
+
+	/** 每帧分批扫描可见点并创建点 code 文本。 */
+	void TickPointCodeLabelBuild();
+
+	/** 按当前状态决定是否需要启用 Tick。 */
+	void RefreshTickEnabled();
+
+	/** 判断节点是否位于当前玩家视口附近。 */
+	bool IsNodeLocationInViewport(const FVector& WorldLocation) const;
+
+	/** 创建单个点 code 文本组件。 */
+	UTextRenderComponent* CreatePointCodeLabelComponent(int64 NodeCode, const FVector& WorldLocation);
+
+	FAGVMapCoordinateSystem BuildCurrentCoordinateSystem() const;
+	bool GetCurrentNodeWorldLocationByCode(int64 NodeCode, FVector& OutWorldLocation, FAGVMapInfo* OutMapInfo, FText& OutError) const;
+};

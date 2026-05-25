@@ -25,7 +25,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogGSDTMp4Capture, Log, All);
 namespace
 {
 	constexpr int64 HundredNanosecondsPerSecond = 10000000;
-	constexpr int32 MinH264CaptureResolution = 16;
+	constexpr int32 MinCaptureResolution = 16;
 
 	struct FGSDTMp4FramePayload : IFramePayload
 	{
@@ -41,8 +41,8 @@ namespace
 
 	FIntPoint GetH264CompatibleSize(FIntPoint Size)
 	{
-		Size.X = FMath::Max(MinH264CaptureResolution, Size.X & ~1);
-		Size.Y = FMath::Max(MinH264CaptureResolution, Size.Y & ~1);
+		Size.X = FMath::Max(MinCaptureResolution, Size.X & ~1);
+		Size.Y = FMath::Max(MinCaptureResolution, Size.Y & ~1);
 		return Size;
 	}
 

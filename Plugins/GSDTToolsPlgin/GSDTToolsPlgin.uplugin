@@ -6,7 +6,7 @@
 	"Description": "Runtime blueprint tools for screenshots and lightweight viewport recording.",
 	"Category": "Runtime",
 	"CreatedBy": "GSDT",
-	"CanContainContent": false,
+	"CanContainContent": true,
 	"IsBetaVersion": false,
 	"Installed": false,
 	"Modules": [
