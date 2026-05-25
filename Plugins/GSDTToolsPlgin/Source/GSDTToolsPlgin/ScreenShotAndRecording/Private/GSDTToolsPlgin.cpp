@@ -20,11 +20,11 @@
 
 namespace
 {
-	constexpr int32 MinCaptureResolution = 16;
+	constexpr int32 MinCaptureResolution2 = 16;
 
 	int32 AlignCaptureDimension(int32 Value)
 	{
-		return FMath::Max(MinCaptureResolution, Value & ~1);
+		return FMath::Max(MinCaptureResolution2, Value & ~1);
 	}
 
 	FFrameRate GetCurrentRecordingFrameRate()

@@ -51,6 +51,12 @@ public:
 	// 获取 Saved/SaveGames 目录下的全部 .sav 文件完整路径。
 	UFUNCTION(BlueprintPure, Category = "File|Save")
 	static TArray<FString> GetAllSavedMessageListFiles();
+
+	UFUNCTION(BlueprintCallable, Category = "File|MapJson")
+	static bool SaveMapJson(const FString& FileName, const FString& JsonString, FString& OutFilePath);
+
+	UFUNCTION(BlueprintCallable, Category = "File|MapJson")
+	static bool LoadMapJson(const FString& FileName, FString& OutJsonString, FString& OutFilePath);
 	
 	//自定义获取字符串长度
 	UFUNCTION(BlueprintPure, Category = "File|Save")

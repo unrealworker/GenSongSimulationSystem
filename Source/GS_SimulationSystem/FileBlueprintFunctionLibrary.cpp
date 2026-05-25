@@ -73,6 +73,22 @@ namespace
 			(CodePoint >= 0x20000 && CodePoint <= 0x2FFFD) ||
 			(CodePoint >= 0x30000 && CodePoint <= 0x3FFFD);
 	}
+
+	static FString GetMapJsonFilePath(const FString& FileName)
+	{
+		FString CleanFileName = FPaths::GetCleanFilename(FileName);
+		if (CleanFileName.IsEmpty())
+		{
+			return FString();
+		}
+
+		if (FPaths::GetExtension(CleanFileName).IsEmpty())
+		{
+			CleanFileName += TEXT(".json");
+		}
+
+		return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("MapJson"), CleanFileName);
+	}
 }
 
 bool UFileBlueprintFunctionLibrary::OpenFileDialog(const FString& DialogTitle, const FString& DefaultPath, const FString& FileTypes, FString& OutFilePath)
@@ -510,6 +526,36 @@ TArray<FString> UFileBlueprintFunctionLibrary::GetAllSavedMessageListFiles()
 	}
 
 	return SaveFilePaths;
+}
+
+bool UFileBlueprintFunctionLibrary::SaveMapJson(const FString& FileName, const FString& JsonString, FString& OutFilePath)
+{
+	OutFilePath.Reset();
+
+	const FString FilePath = GetMapJsonFilePath(FileName);
+	if (FilePath.IsEmpty())
+	{
+		return false;
+	}
+
+	OutFilePath = FilePath;
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath), true);
+	return FFileHelper::SaveStringToFile(JsonString, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+bool UFileBlueprintFunctionLibrary::LoadMapJson(const FString& FileName, FString& OutJsonString, FString& OutFilePath)
+{
+	OutJsonString.Reset();
+	OutFilePath.Reset();
+
+	const FString FilePath = GetMapJsonFilePath(FileName);
+	if (FilePath.IsEmpty())
+	{
+		return false;
+	}
+
+	OutFilePath = FilePath;
+	return FFileHelper::LoadFileToString(OutJsonString, *FilePath);
 }
 
 bool UFileBlueprintFunctionLibrary::CreateMultipartFileRequest(const FString& FilePath, const FString& ProjectName,
