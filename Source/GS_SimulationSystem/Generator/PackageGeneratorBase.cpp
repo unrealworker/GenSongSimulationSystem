@@ -130,11 +130,11 @@ bool APackageGeneratorBase::CanAcceptPackageTask_Implementation(int32 TransportP
 		ExpectantPackageNumber >= TransportPackageNumber;
 }
 
-bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber)
+bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber, int32 InPalletType)
 {
 	int32 MatchedTaskKey = INDEX_NONE;
 	FPackageTransportTask MatchedTask;
-	if (!MatchPackageTask(TransportPackageNumber, MatchedTaskKey, MatchedTask))
+	if (!MatchPackageTask(TransportPackageNumber, InPalletType,MatchedTaskKey, MatchedTask))
 	{
 		return false;
 	}
@@ -158,7 +158,7 @@ bool APackageGeneratorBase::CancelPackageTask(int32 TaskKey)
 	return true;
 }
 
-bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32& OutTaskKey, FPackageTransportTask& OutTask) const
+bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, FPackageTransportTask& OutTask) const
 {
 	if (TransportPackageNumber <= 0)
 	{
@@ -172,7 +172,7 @@ bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32
 	for (const int32 TaskKey : TaskKeys)
 	{
 		const FPackageTransportTask* Task = PackageTaskPool.Find(TaskKey);
-		if (Task && Task->TransportPackageNumber == TransportPackageNumber)
+		if (Task && Task->TransportPackageNumber == TransportPackageNumber && Task->PalletType == InPalletType)
 		{
 			OutTaskKey = TaskKey;
 			OutTask = *Task;

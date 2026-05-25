@@ -77,7 +77,7 @@ public:
 
 	// Executes the first matched task and removes the real packages.
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
-	bool ExecutePackageTask(int32 TransportPackageNumber);
+	bool ExecutePackageTask(int32 TransportPackageNumber = 1,int32 InPalletType = 1);
 
 	// Cancels a task by key and returns its packages to the expectant count.
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
@@ -85,7 +85,7 @@ public:
 
 	// 找到具有相同运输包裹数量的第一项任务。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
-	bool MatchPackageTask(int32 TransportPackageNumber, int32& OutTaskKey, FPackageTransportTask& OutTask) const;
+	bool MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, FPackageTransportTask& OutTask) const;
 
 	// 返回当前生成器是否已经完成初始化。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
