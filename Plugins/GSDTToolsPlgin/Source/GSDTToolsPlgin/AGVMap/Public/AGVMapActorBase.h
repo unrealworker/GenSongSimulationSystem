@@ -119,6 +119,38 @@ struct FAGVMapGenerateConfig
 
 };
 
+/** 动态路线查找用的无向节点对 Key，保证 A-B 和 B-A 命中同一条道路。 */
+struct FRouteRoadPairKey
+{
+	int64 NodeA = 0;
+	int64 NodeB = 0;
+
+	FRouteRoadPairKey() = default;
+
+	FRouteRoadPairKey(int64 InNodeA, int64 InNodeB)
+	{
+		NodeA = FMath::Min(InNodeA, InNodeB);
+		NodeB = FMath::Max(InNodeA, InNodeB);
+	}
+
+	friend bool operator==(const FRouteRoadPairKey& Left, const FRouteRoadPairKey& Right)
+	{
+		return Left.NodeA == Right.NodeA && Left.NodeB == Right.NodeB;
+	}
+
+	friend uint32 GetTypeHash(const FRouteRoadPairKey& Key)
+	{
+		return HashCombine(::GetTypeHash(Key.NodeA), ::GetTypeHash(Key.NodeB));
+	}
+};
+
+/** 动态路线节点缓存，避免高频路线刷新时反复遍历地图节点数组。 */
+struct FRouteNodeLookupEntry
+{
+	const FMapNode* Node = nullptr;
+	FAGVMapInfo MapInfo;
+};
+
 UCLASS(BlueprintType, Blueprintable)
 class GSDTTOOLSPLGIN_API AGVMapActorBase : public AActor
 {
@@ -237,6 +269,15 @@ private:
 
 	TArray<int32> GeneratedMapCodes;
 
+	/** 动态路线道路索引，按相邻节点对 O(1) 查询道路。 */
+	TMap<FRouteRoadPairKey, const FMapRoad*> RouteRoadByNodePair;
+
+	/** 动态路线节点索引，按节点 code O(1) 查询原始节点和地图信息。 */
+	TMap<int64, FRouteNodeLookupEntry> RouteNodeByCode;
+
+	/** 曲线路径采样缓存，缓存缩放后的地图局部采样点，路线刷新时只做坐标转换。 */
+	TMap<FRouteRoadPairKey, TArray<FVector2D>> RouteCurveSamplePointsByRoadPair;
+
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> RouteComponentByAGVId;
 
@@ -293,7 +334,10 @@ private:
 
 	TMap<int32, TArray<FMapRoad>> LastRouteRoadsByAGVId;
 
-	FTransform LastRouteActorTransform = FTransform::Identity;
+	TMap<int32, FTransform> LastRouteActorTransformByAGVId;
+
+	/** 等待在 Tick 中写入 HISM_Route 的动态路线实例，避免在外部消息回调里直接重建 HISM 实例树。 */
+	TMap<int32, TArray<FTransform>> PendingRouteTransformsByAGVId;
 
 	/**
 	 * 获取或创建指定 AGVId 对应的动态路线 HISM 组件。
@@ -324,6 +368,9 @@ private:
 	/** 每帧分批写入点和线 HISM 实例。 */
 	void TickIncrementalInstanceBuild();
 
+	/** 在 Actor Tick 中集中刷新动态路线 HISM 实例。 */
+	void TickRouteUpdates();
+
 	/** 开始延后、按视野分帧创建点 code 文本。 */
 	void StartPointCodeLabelBuild();
 
@@ -340,5 +387,7 @@ private:
 	UTextRenderComponent* CreatePointCodeLabelComponent(int64 NodeCode, const FVector& WorldLocation);
 
 	FAGVMapCoordinateSystem BuildCurrentCoordinateSystem() const;
+	/** 重建 DrawRouteByNodeCodesArr 使用的道路、节点和曲线采样缓存。 */
+	void RebuildRouteLookupCaches();
 	bool GetCurrentNodeWorldLocationByCode(int64 NodeCode, FVector& OutWorldLocation, FAGVMapInfo* OutMapInfo, FText& OutError) const;
 };

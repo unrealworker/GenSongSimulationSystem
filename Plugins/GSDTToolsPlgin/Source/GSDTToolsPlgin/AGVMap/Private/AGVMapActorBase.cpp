@@ -70,10 +70,19 @@ namespace
 		return true;
 	}
 
-	bool IsSameRoadPair(const FMapRoad& Road, int64 StartNodeCode, int64 EndNodeCode)
+	FVector BuildRouteLocalMapLocation(float X, float Y, float ScaleX, float ScaleY, const FAGVMapCoordinateSystem& CoordinateSystem)
 	{
-		return (Road.startnode == StartNodeCode && Road.endnode == EndNodeCode)
-			|| (Road.startnode == EndNodeCode && Road.endnode == StartNodeCode);
+		return FVector(
+			(X - CoordinateSystem.MapOriginX) * ScaleX,
+			(Y - CoordinateSystem.MapOriginY) * ScaleY,
+			0.0f);
+	}
+
+	FVector BuildRouteWorldLocationFromLocal(const FVector2D& LocalLocation, const FAGVMapCoordinateSystem& CoordinateSystem)
+	{
+		return CoordinateSystem.Origin
+			+ CoordinateSystem.XAxis.GetSafeNormal() * LocalLocation.X
+			+ CoordinateSystem.YAxis.GetSafeNormal() * LocalLocation.Y;
 	}
 
 	bool ResolveSelectedMapOrigin(const FCompleteMapData& MapData, const TArray<int32>& MapCodes, FAGVMapCoordinateSystem& CoordinateSystem)
@@ -204,6 +213,8 @@ void AGVMapActorBase::Tick(float DeltaSeconds)
 		TickPointCodeLabelBuild();
 	}
 
+	TickRouteUpdates();
+
 	if (!GenerateConfig.bShowPointCode || GeneratedNodeWorldLocationByCode.IsEmpty())
 	{
 		RefreshTickEnabled();
@@ -330,6 +341,7 @@ bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& 
 	{
 		DestroyRouteComponent(AGVId);
 		OutError = FText::GetEmpty();
+		RefreshTickEnabled();
 		return true;
 	}
 
@@ -339,7 +351,8 @@ bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& 
 		return false;
 	}
 
-	const bool bActorTransformUnchanged = HasSameMapPose(LastRouteActorTransform, GetActorTransform());
+	const FTransform* LastRouteActorTransform = LastRouteActorTransformByAGVId.Find(AGVId);
+	const bool bActorTransformUnchanged = LastRouteActorTransform && HasSameMapPose(*LastRouteActorTransform, GetActorTransform());
 	if (bActorTransformUnchanged)
 	{
 		if (const TArray<int32>* LastNodeCodes = LastRouteNodeCodesByAGVId.Find(AGVId))
@@ -376,60 +389,38 @@ bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& 
 	{
 		const int64 SegmentStartNodeCode = NodeCodes[NodeIndex];
 		const int64 SegmentEndNodeCode = NodeCodes[NodeIndex + 1];
+		const FRouteRoadPairKey RoadPairKey(SegmentStartNodeCode, SegmentEndNodeCode);
 
-		const FMapRoad* FoundRoad = nullptr;
-		for (const FMapData& Map : LoadedMapData.maps)
+		const FMapRoad* const* FoundRoadPtr = RouteRoadByNodePair.Find(RoadPairKey);
+		if (!FoundRoadPtr || !*FoundRoadPtr)
 		{
-			if (!ShouldUseMap(Map.code, GeneratedMapCodes))
-			{
-				continue;
-			}
-
-			for (const FMapRoad& Road : Map.roads)
-			{
-				if (IsSameRoadPair(Road, SegmentStartNodeCode, SegmentEndNodeCode))
-				{
-					FoundRoad = &Road;
-					break;
-				}
-			}
-
-			if (FoundRoad)
-			{
-				break;
-			}
+			continue;
 		}
 
-		if (!FoundRoad)
-		{
-			OutError = FText::FromString(FString::Printf(
-				TEXT("No matching road was found for route segment %lld -> %lld."),
-				SegmentStartNodeCode,
-				SegmentEndNodeCode));
-			return false;
-		}
-
+		const FMapRoad* FoundRoad = *FoundRoadPtr;
 		FText BuildError;
 		if (FoundRoad->type == 1)
 		{
-			const FVector* StartLocation = GeneratedNodeWorldLocationByCode.Find(FoundRoad->startnode);
-			const FVector* EndLocation = GeneratedNodeWorldLocationByCode.Find(FoundRoad->endnode);
-			if (!StartLocation || !EndLocation)
+			const FRouteNodeLookupEntry* StartNodeEntry = RouteNodeByCode.Find(FoundRoad->startnode);
+			const FRouteNodeLookupEntry* EndNodeEntry = RouteNodeByCode.Find(FoundRoad->endnode);
+			if (!StartNodeEntry || !StartNodeEntry->Node || !EndNodeEntry || !EndNodeEntry->Node)
 			{
 				OutError = FText::FromString(TEXT("Matching road is missing generated node positions."));
 				return false;
 			}
 
-			FVector CurrentStartLocation = FVector::ZeroVector;
-			FVector CurrentEndLocation = FVector::ZeroVector;
-			FText LocationError;
-			if (!GetCurrentNodeWorldLocationByCode(FoundRoad->startnode, CurrentStartLocation, nullptr, LocationError)
-				|| !GetCurrentNodeWorldLocationByCode(FoundRoad->endnode, CurrentEndLocation, nullptr, LocationError))
-			{
-				OutError = LocationError;
-				return false;
-			}
-
+			const FVector CurrentStartLocation = BuildGeneratedMapLocation(
+				StartNodeEntry->Node->x,
+				StartNodeEntry->Node->y,
+				GenerateConfig.ScaleX,
+				GenerateConfig.ScaleY,
+				CurrentCoordinateSystem);
+			const FVector CurrentEndLocation = BuildGeneratedMapLocation(
+				EndNodeEntry->Node->x,
+				EndNodeEntry->Node->y,
+				GenerateConfig.ScaleX,
+				GenerateConfig.ScaleY,
+				CurrentCoordinateSystem);
 			if (!AddRouteSegmentTransform(CurrentStartLocation, CurrentEndLocation, GenerateConfig.RoadScale, RouteTransforms, BuildError, FoundRoad->code))
 			{
 				OutError = BuildError;
@@ -438,29 +429,18 @@ bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& 
 		}
 		else if (FoundRoad->type == 3)
 		{
-			TArray<FVector> ControlPointLocations;
-			ControlPointLocations.Reserve(FoundRoad->controlpoints.Num());
-			for (const FMapControlPoint& ControlPoint : FoundRoad->controlpoints)
+			const TArray<FVector2D>* SampledLocalLocations = RouteCurveSamplePointsByRoadPair.Find(RoadPairKey);
+			if (!SampledLocalLocations || SampledLocalLocations->Num() < 2)
 			{
-				ControlPointLocations.Add(BuildGeneratedMapLocation(
-					ControlPoint.x,
-					ControlPoint.y,
-					GenerateConfig.ScaleX,
-					GenerateConfig.ScaleY,
-					CurrentCoordinateSystem));
-			}
-
-			TArray<FVector> NURBSLocations = UAGVMapBlueprintLibrary::GenerateNURBSPoints(ControlPointLocations, 0.01, 1000.0);
-			TArray<FVector> SampledLocations = UAGVMapBlueprintLibrary::SampleLocationArray(NURBSLocations, 5);
-			if (SampledLocations.Num() < 2)
-			{
-				OutError = FText::FromString(TEXT("Matching curve road did not generate enough sampled points."));
+				OutError = FText::FromString(TEXT("Matching curve road did not generate enough cached sampled points."));
 				return false;
 			}
 
-			for (int32 Index = 0; Index < SampledLocations.Num() - 1; ++Index)
+			for (int32 Index = 0; Index < SampledLocalLocations->Num() - 1; ++Index)
 			{
-				if (!AddRouteSegmentTransform(SampledLocations[Index], SampledLocations[Index + 1], GenerateConfig.RoadScale, RouteTransforms, BuildError, FoundRoad->code))
+				const FVector StartLocation = BuildRouteWorldLocationFromLocal((*SampledLocalLocations)[Index], CurrentCoordinateSystem);
+				const FVector EndLocation = BuildRouteWorldLocationFromLocal((*SampledLocalLocations)[Index + 1], CurrentCoordinateSystem);
+				if (!AddRouteSegmentTransform(StartLocation, EndLocation, GenerateConfig.RoadScale, RouteTransforms, BuildError, FoundRoad->code))
 				{
 					OutError = BuildError;
 					return false;
@@ -476,27 +456,26 @@ bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& 
 		OutRoads.Add(*FoundRoad);
 	}
 
-	FText ComponentError;
-	UHierarchicalInstancedStaticMeshComponent* RouteComponent = GetOrCreateRouteComponent(AGVId, ComponentError);
-	if (!RouteComponent)
+	if (OutRoads.IsEmpty())
 	{
-		OutError = ComponentError;
+		DestroyRouteComponent(AGVId);
+		OutError = FText::FromString(TEXT("No matching route segment belongs to this generated map actor."));
+		RefreshTickEnabled();
 		return false;
 	}
 
-	RouteComponent->ClearInstances();
-	RouteComponent->AddInstances(RouteTransforms, false, true, false);
-
+	PendingRouteTransformsByAGVId.Add(AGVId, MoveTemp(RouteTransforms));
 	LastRouteNodeCodesByAGVId.Add(AGVId, NodeCodes);
 	LastRouteRoadsByAGVId.Add(AGVId, OutRoads);
-	LastRouteActorTransform = GetActorTransform();
+	LastRouteActorTransformByAGVId.Add(AGVId, GetActorTransform());
 	OutError = FText::GetEmpty();
+	RefreshTickEnabled();
 
-	UE_LOG(LogTemp, Log, TEXT("DrawRouteByNodeCodesArr succeeded: AGVId=%d Nodes=%d Roads=%d Segments=%d"),
+	UE_LOG(LogTemp, Log, TEXT("DrawRouteByNodeCodesArr queued: AGVId=%d Nodes=%d Roads=%d Segments=%d"),
 		AGVId,
 		NodeCodes.Num(),
 		OutRoads.Num(),
-		RouteTransforms.Num());
+		PendingRouteTransformsByAGVId.FindChecked(AGVId).Num());
 
 	return true;
 }
@@ -650,6 +629,7 @@ void AGVMapActorBase::ApplyGeneratedMapState(
 	GeneratedPointCodeByInstanceIndex = InPointCodesByInstanceIndex;
 	GeneratedCoordinateSystem = InCoordinateSystem;
 	GeneratedMapCodes = InGeneratedMapCodes;
+	RebuildRouteLookupCaches();
 	DestroyAllRouteComponents();
 	ClearPointCodeLabels();
 }
@@ -724,8 +704,10 @@ void AGVMapActorBase::DestroyRouteComponent(int32 AGVId)
 	}
 
 	RouteComponentByAGVId.Remove(AGVId);
+	PendingRouteTransformsByAGVId.Remove(AGVId);
 	LastRouteNodeCodesByAGVId.Remove(AGVId);
 	LastRouteRoadsByAGVId.Remove(AGVId);
+	LastRouteActorTransformByAGVId.Remove(AGVId);
 }
 
 void AGVMapActorBase::DestroyAllRouteComponents()
@@ -740,8 +722,10 @@ void AGVMapActorBase::DestroyAllRouteComponents()
 	}
 
 	RouteComponentByAGVId.Reset();
+	PendingRouteTransformsByAGVId.Reset();
 	LastRouteNodeCodesByAGVId.Reset();
 	LastRouteRoadsByAGVId.Reset();
+	LastRouteActorTransformByAGVId.Reset();
 }
 
 void AGVMapActorBase::BuildPointCodeLabels()
@@ -938,11 +922,43 @@ void AGVMapActorBase::TickIncrementalInstanceBuild()
 	}
 }
 
+void AGVMapActorBase::TickRouteUpdates()
+{
+	if (PendingRouteTransformsByAGVId.IsEmpty())
+	{
+		return;
+	}
+
+	TMap<int32, TArray<FTransform>> RouteUpdates;
+	RouteUpdates = MoveTemp(PendingRouteTransformsByAGVId);
+	PendingRouteTransformsByAGVId.Reset();
+
+	for (TPair<int32, TArray<FTransform>>& RouteUpdate : RouteUpdates)
+	{
+		const int32 AGVId = RouteUpdate.Key;
+		TArray<FTransform>& RouteTransforms = RouteUpdate.Value;
+
+		FText ComponentError;
+		UHierarchicalInstancedStaticMeshComponent* RouteComponent = GetOrCreateRouteComponent(AGVId, ComponentError);
+		if (!RouteComponent)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("AGVMap failed to update queued route: AGVId=%d Error=%s"), AGVId, *ComponentError.ToString());
+			continue;
+		}
+
+		// 路线刷新集中到 Tick 中执行，避免 MQTT 回调高频直接重建 HISM 实例树。
+		RouteComponent->ClearInstances();
+		RouteComponent->AddInstances(RouteTransforms, false, true, false);
+		UE_LOG(LogTemp, Log, TEXT("DrawRouteByNodeCodesArr applied: AGVId=%d Segments=%d"), AGVId, RouteTransforms.Num());
+	}
+}
+
 void AGVMapActorBase::RefreshTickEnabled()
 {
 	const bool bNeedsTick =
 		bIncrementalInstanceBuildActive
 		|| bPointCodeLabelBuildActive
+		|| !PendingRouteTransformsByAGVId.IsEmpty()
 		|| (GenerateConfig.bShowPointCode && !GeneratedNodeWorldLocationByCode.IsEmpty());
 	SetActorTickEnabled(bNeedsTick);
 }
@@ -1073,8 +1089,122 @@ FAGVMapCoordinateSystem AGVMapActorBase::BuildCurrentCoordinateSystem() const
 	return CurrentCoordinateSystem;
 }
 
+void AGVMapActorBase::RebuildRouteLookupCaches()
+{
+	RouteRoadByNodePair.Reset();
+	RouteNodeByCode.Reset();
+	RouteCurveSamplePointsByRoadPair.Reset();
+
+	int32 NodeCount = 0;
+	int32 RoadCount = 0;
+	for (const FMapData& Map : LoadedMapData.maps)
+	{
+		if (!ShouldUseMap(Map.code, GeneratedMapCodes))
+		{
+			continue;
+		}
+
+		NodeCount += Map.nodes.Num();
+		RoadCount += Map.roads.Num();
+	}
+
+	RouteNodeByCode.Reserve(NodeCount);
+	RouteRoadByNodePair.Reserve(RoadCount);
+
+	for (const FMapData& Map : LoadedMapData.maps)
+	{
+		if (!ShouldUseMap(Map.code, GeneratedMapCodes))
+		{
+			continue;
+		}
+
+		FAGVMapInfo MapInfo;
+		MapInfo.Code = Map.code;
+		MapInfo.Name = Map.name;
+		MapInfo.Floor = Map.floor;
+
+		for (const FMapNode& Node : Map.nodes)
+		{
+			FRouteNodeLookupEntry NodeEntry;
+			NodeEntry.Node = &Node;
+			NodeEntry.MapInfo = MapInfo;
+			RouteNodeByCode.Add(Node.code, NodeEntry);
+		}
+
+		for (const FMapRoad& Road : Map.roads)
+		{
+			const FRouteRoadPairKey RoadPairKey(Road.startnode, Road.endnode);
+			if (RouteRoadByNodePair.Contains(RoadPairKey))
+			{
+				continue;
+			}
+
+			RouteRoadByNodePair.Add(RoadPairKey, &Road);
+
+			if (Road.type != 3 || Road.controlpoints.Num() < 4)
+			{
+				continue;
+			}
+
+			TArray<FVector> ControlPointLocations;
+			ControlPointLocations.Reserve(Road.controlpoints.Num());
+			for (const FMapControlPoint& ControlPoint : Road.controlpoints)
+			{
+				ControlPointLocations.Add(BuildRouteLocalMapLocation(
+					ControlPoint.x,
+					ControlPoint.y,
+					GenerateConfig.ScaleX,
+					GenerateConfig.ScaleY,
+					GeneratedCoordinateSystem));
+			}
+
+			const TArray<FVector> NURBSLocations = UAGVMapBlueprintLibrary::GenerateNURBSPoints(ControlPointLocations, 0.01, 1000.0);
+			const TArray<FVector> SampledLocations = UAGVMapBlueprintLibrary::SampleLocationArray(NURBSLocations, 5);
+			if (SampledLocations.Num() < 2)
+			{
+				continue;
+			}
+
+			TArray<FVector2D> SampledLocalLocations;
+			SampledLocalLocations.Reserve(SampledLocations.Num());
+			for (const FVector& SampledLocation : SampledLocations)
+			{
+				SampledLocalLocations.Add(FVector2D(SampledLocation.X, SampledLocation.Y));
+			}
+
+			RouteCurveSamplePointsByRoadPair.Add(RoadPairKey, MoveTemp(SampledLocalLocations));
+		}
+	}
+
+	UE_LOG(LogTemp, Verbose, TEXT("AGVMap route lookup caches rebuilt: Nodes=%d Roads=%d Curves=%d"),
+		RouteNodeByCode.Num(),
+		RouteRoadByNodePair.Num(),
+		RouteCurveSamplePointsByRoadPair.Num());
+}
+
 bool AGVMapActorBase::GetCurrentNodeWorldLocationByCode(int64 NodeCode, FVector& OutWorldLocation, FAGVMapInfo* OutMapInfo, FText& OutError) const
 {
+	if (const FRouteNodeLookupEntry* NodeEntry = RouteNodeByCode.Find(NodeCode))
+	{
+		if (NodeEntry->Node)
+		{
+			OutWorldLocation = BuildGeneratedMapLocation(
+				NodeEntry->Node->x,
+				NodeEntry->Node->y,
+				GenerateConfig.ScaleX,
+				GenerateConfig.ScaleY,
+				BuildCurrentCoordinateSystem());
+
+			if (OutMapInfo)
+			{
+				*OutMapInfo = NodeEntry->MapInfo;
+			}
+
+			OutError = FText::GetEmpty();
+			return true;
+		}
+	}
+
 	for (const FMapData& Map : LoadedMapData.maps)
 	{
 		if (!ShouldUseMap(Map.code, GeneratedMapCodes))

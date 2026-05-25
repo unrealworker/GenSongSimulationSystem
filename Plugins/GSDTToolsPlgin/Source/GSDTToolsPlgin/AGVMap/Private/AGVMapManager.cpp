@@ -646,6 +646,8 @@ bool AAGVMapManager::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& N
 		return false;
 	}
 
+	bool bDrewAnyRouteSegment = false;
+	FText LastRouteError;
 	for (const TPair<int32, TObjectPtr<AGVMapActorBase>>& MapPair : GeneratedMapActorsByCode)
 	{
 		AGVMapActorBase* MapActor = MapPair.Value.Get();
@@ -656,30 +658,26 @@ bool AAGVMapManager::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& N
 
 		TArray<FMapRoad> CandidateRoads;
 		FText CandidateError;
-		if (!MapActor->DrawRouteByNodeCodesArr(AGVId, NodeCodes, CandidateRoads, CandidateError))
+		if (MapActor->DrawRouteByNodeCodesArr(AGVId, NodeCodes, CandidateRoads, CandidateError))
 		{
-			continue;
+			OutRoads.Append(CandidateRoads);
+			bDrewAnyRouteSegment = true;
 		}
-
-		for (const TPair<int32, TObjectPtr<AGVMapActorBase>>& OtherMapPair : GeneratedMapActorsByCode)
+		else
 		{
-			AGVMapActorBase* OtherMapActor = OtherMapPair.Value.Get();
-			if (!OtherMapActor || OtherMapActor == MapActor)
-			{
-				continue;
-			}
-
-			TArray<FMapRoad> IgnoredRoads;
-			FText IgnoredError;
-			OtherMapActor->DrawRouteByNodeCodesArr(AGVId, TArray<int32>(), IgnoredRoads, IgnoredError);
+			LastRouteError = CandidateError;
 		}
+	}
 
-		OutRoads = MoveTemp(CandidateRoads);
+	if (bDrewAnyRouteSegment)
+	{
 		OutError = FText::GetEmpty();
 		return true;
 	}
 
-	OutError = FText::FromString(TEXT("No generated map actor contains a matching route for the provided node codes."));
+	OutError = LastRouteError.IsEmpty()
+		? FText::FromString(TEXT("No generated map actor contains a matching route segment for the provided node codes."))
+		: LastRouteError;
 	return false;
 }
 
