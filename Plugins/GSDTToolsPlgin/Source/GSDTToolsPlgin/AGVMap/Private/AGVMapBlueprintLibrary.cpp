@@ -21,6 +21,25 @@ FString UAGVMapBlueprintLibrary::MakeMapKey(int64 Code, int32 Floor)
 	return FString::Printf(TEXT("%lld_%d"), Code, Floor);
 }
 
+TArray<int64> UAGVMapBlueprintLibrary::ConvertNodeCodesToRoadCodes(const TArray<int32>& NodeCodes)
+{
+	TArray<int64> RoadCodes;
+	if (NodeCodes.Num() < 2)
+	{
+		return RoadCodes;
+	}
+
+	RoadCodes.Reserve(NodeCodes.Num() - 1);
+	for (int32 Index = 0; Index < NodeCodes.Num() - 1; ++Index)
+	{
+		const int64 StartNode = static_cast<int64>(NodeCodes[Index]);
+		const int64 EndNode = static_cast<int64>(NodeCodes[Index + 1]);
+		RoadCodes.Add((StartNode * 1000000LL) + EndNode);
+	}
+
+	return RoadCodes;
+}
+
 float UAGVMapBlueprintLibrary::Distance2D(const FVector& A, const FVector& B)
 {
 	return FVector::Dist2D(A, B);
@@ -448,4 +467,3 @@ FVector UAGVMapBlueprintLibrary::FindQuadrilateralCenterFromLocations(const TArr
 
 	return Center;
 }
-

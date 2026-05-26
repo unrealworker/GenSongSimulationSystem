@@ -85,17 +85,57 @@ namespace
 			+ CoordinateSystem.YAxis.GetSafeNormal() * LocalLocation.Y;
 	}
 
-	bool ResolveSelectedMapOrigin(const FCompleteMapData& MapData, const TArray<int32>& MapCodes, FAGVMapCoordinateSystem& CoordinateSystem)
+	void AddSelectedMapBoundsPoint(float X, float Y, bool& bHasBounds, float& MinX, float& MinY, float& MaxX, float& MaxY)
 	{
+		if (!bHasBounds)
+		{
+			MinX = X;
+			MinY = Y;
+			MaxX = X;
+			MaxY = Y;
+			bHasBounds = true;
+			return;
+		}
+
+		MinX = FMath::Min(MinX, X);
+		MinY = FMath::Min(MinY, Y);
+		MaxX = FMath::Max(MaxX, X);
+		MaxY = FMath::Max(MaxY, Y);
+	}
+
+	bool ResolveSelectedMapCenterOrigin(const FCompleteMapData& MapData, const TArray<int32>& MapCodes, FAGVMapCoordinateSystem& CoordinateSystem)
+	{
+		bool bHasBounds = false;
+		float MinX = 0.0f;
+		float MinY = 0.0f;
+		float MaxX = 0.0f;
+		float MaxY = 0.0f;
+
 		for (const FMapData& Map : MapData.maps)
 		{
-			if (!ShouldUseMap(Map.code, MapCodes) || Map.nodes.IsEmpty())
+			if (!ShouldUseMap(Map.code, MapCodes))
 			{
 				continue;
 			}
 
-			CoordinateSystem.MapOriginX = Map.nodes[0].x;
-			CoordinateSystem.MapOriginY = Map.nodes[0].y;
+			for (const FMapNode& Node : Map.nodes)
+			{
+				AddSelectedMapBoundsPoint(Node.x, Node.y, bHasBounds, MinX, MinY, MaxX, MaxY);
+			}
+
+			for (const FMapRoad& Road : Map.roads)
+			{
+				for (const FMapControlPoint& ControlPoint : Road.controlpoints)
+				{
+					AddSelectedMapBoundsPoint(ControlPoint.x, ControlPoint.y, bHasBounds, MinX, MinY, MaxX, MaxY);
+				}
+			}
+		}
+
+		if (bHasBounds)
+		{
+			CoordinateSystem.MapOriginX = (MinX + MaxX) * 0.5f;
+			CoordinateSystem.MapOriginY = (MinY + MaxY) * 0.5f;
 			return true;
 		}
 
@@ -1271,9 +1311,9 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 	CoordinateSystem.YAxis = Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector();
 	CoordinateSystem.ZAxis = FVector::UpVector;
 
-	if (!ResolveSelectedMapOrigin(LoadedMapData, GeneratedMapCodes, CoordinateSystem))
+	if (!ResolveSelectedMapCenterOrigin(LoadedMapData, GeneratedMapCodes, CoordinateSystem))
 	{
-		OutError = FText::FromString(TEXT("No origin node was found in the selected map data."));
+		OutError = FText::FromString(TEXT("No map bounds point was found in the selected map data."));
 		return false;
 	}
 

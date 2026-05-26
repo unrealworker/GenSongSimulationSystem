@@ -30,25 +30,65 @@ namespace
 		return Result;
 	}
 
-	bool ResolveMapOrigin(
+	void AddMapBoundsPoint(float X, float Y, bool& bHasBounds, float& MinX, float& MinY, float& MaxX, float& MaxY)
+	{
+		if (!bHasBounds)
+		{
+			MinX = X;
+			MinY = Y;
+			MaxX = X;
+			MaxY = Y;
+			bHasBounds = true;
+			return;
+		}
+
+		MinX = FMath::Min(MinX, X);
+		MinY = FMath::Min(MinY, Y);
+		MaxX = FMath::Max(MaxX, X);
+		MaxY = FMath::Max(MaxY, Y);
+	}
+
+	bool ResolveMapCenterOrigin(
 		const FCompleteMapData& MapData,
 		const TArray<int32>& MapCodes,
 		FAGVMapCoordinateSystem& CoordinateSystem,
 		FString& OutError)
 	{
+		bool bHasBounds = false;
+		float MinX = 0.0f;
+		float MinY = 0.0f;
+		float MaxX = 0.0f;
+		float MaxY = 0.0f;
+
 		for (const FMapData& Map : MapData.maps)
 		{
-			if ((!MapCodes.IsEmpty() && !MapCodes.Contains(Map.code)) || Map.nodes.IsEmpty())
+			if (!MapCodes.IsEmpty() && !MapCodes.Contains(Map.code))
 			{
 				continue;
 			}
 
-			CoordinateSystem.MapOriginX = Map.nodes[0].x;
-			CoordinateSystem.MapOriginY = Map.nodes[0].y;
+			for (const FMapNode& Node : Map.nodes)
+			{
+				AddMapBoundsPoint(Node.x, Node.y, bHasBounds, MinX, MinY, MaxX, MaxY);
+			}
+
+			for (const FMapRoad& Road : Map.roads)
+			{
+				for (const FMapControlPoint& ControlPoint : Road.controlpoints)
+				{
+					AddMapBoundsPoint(ControlPoint.x, ControlPoint.y, bHasBounds, MinX, MinY, MaxX, MaxY);
+				}
+			}
+		}
+
+		if (bHasBounds)
+		{
+			CoordinateSystem.MapOriginX = (MinX + MaxX) * 0.5f;
+			CoordinateSystem.MapOriginY = (MinY + MaxY) * 0.5f;
 			return true;
 		}
 
-		OutError = TEXT("No origin node was found in the selected map data.");
+		OutError = TEXT("No map bounds point was found in the selected map data.");
 		return false;
 	}
 
@@ -89,7 +129,7 @@ bool FAGVMapTransformCacheService::GetOrBuildTransforms(
 	}
 
 	FAGVMapCoordinateSystem ResolvedCoordinateSystem = CoordinateSystem;
-	if (!ResolveMapOrigin(MapData, MapCodes, ResolvedCoordinateSystem, OutError))
+	if (!ResolveMapCenterOrigin(MapData, MapCodes, ResolvedCoordinateSystem, OutError))
 	{
 		return false;
 	}

@@ -197,8 +197,8 @@ public:
 		int32& OutSpawnedCount,
 		FBox& OutBounds,
 		FText& OutError,
-		int32 HISMInstanceBatchSize = 2000,
-		int32 PointCodeLabelBatchSize = 100);
+		int32 HISMInstanceBatchSize = 5000,
+		int32 PointCodeLabelBatchSize = 1000);
 
 	bool RebuildGeneratedMapFromCurrentState(FText& OutError);
 
@@ -289,10 +289,10 @@ private:
 	FTransform LastPointCodeActorTransform = FTransform::Identity;
 
 	/** 每帧写入 HISM 的最大实例数量。 */
-	int32 CurrentHISMInstanceBatchSize = 2000;
+	int32 CurrentHISMInstanceBatchSize = 5000;
 
 	/** 每帧扫描和创建点码的最大节点数量。 */
-	int32 CurrentPointCodeLabelBatchSize = 100;
+	int32 CurrentPointCodeLabelBatchSize = 1000;
 
 	/** 正在等待分帧写入的点实例 Transform。 */
 	TArray<FTransform> PendingPointInstanceTransforms;

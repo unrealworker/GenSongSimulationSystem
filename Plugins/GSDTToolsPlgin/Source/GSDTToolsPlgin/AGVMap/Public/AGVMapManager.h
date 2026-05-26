@@ -48,7 +48,7 @@ public:
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USceneComponent> DefaultSceneRoot;
 
-	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap")
+	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap", meta = (CPP_Default_HISMInstanceBatchSize = "5000", CPP_Default_PointCodeLabelBatchSize = "1000"))
 	bool SpawnAGVMap(const FString& MapJsonPath, int32 HISMInstanceBatchSize, int32 PointCodeLabelBatchSize, FAGVMapSpawnResult& OutResult, FText& OutError);
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap")
@@ -179,8 +179,8 @@ private:
 	bool bAsyncMapLoadActive = false;
 	bool bGeneratedMapBuildStarted = false;
 	bool bSpawnTaskFailed = false;
-	int32 PendingHISMInstanceBatchSize = 2000;
-	int32 PendingPointCodeLabelBatchSize = 100;
+	int32 PendingHISMInstanceBatchSize = 5000;
+	int32 PendingPointCodeLabelBatchSize = 1000;
 	FAGVMapSpawnResult LastSpawnResult;
 	FText LastSpawnError;
 };
