@@ -94,6 +94,10 @@ public:
 		const TArray<FString>& CodeArray,
 		const FString& Separator = TEXT("_"));
 
+	/** 将相邻节点编码转换为地图 road code 数组，公式为 startnode * 1000000 + endnode。 */
+	UFUNCTION(BlueprintPure, Category = "GSDT Tools|AGVMap|Route")
+	static TArray<int64> ConvertNodeCodesToRoadCodes(const TArray<int32>& NodeCodes);
+
 	/** 按指定间隔采样位置数组，始终保留首尾点。 */
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap|Array")
 	static TArray<FVector> SampleLocationArray(
