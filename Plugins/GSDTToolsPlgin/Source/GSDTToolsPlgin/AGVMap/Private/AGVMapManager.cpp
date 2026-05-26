@@ -66,8 +66,8 @@ void AAGVMapManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 bool AAGVMapManager::SpawnAGVMap(const FString& MapJsonPath, int32 HISMInstanceBatchSize, int32 PointCodeLabelBatchSize, FAGVMapSpawnResult& OutResult, FText& OutError)
 {
 	OutResult = FAGVMapSpawnResult();
-	const int32 SafeHISMInstanceBatchSize = HISMInstanceBatchSize > 0 ? HISMInstanceBatchSize : 2000;
-	const int32 SafePointCodeLabelBatchSize = PointCodeLabelBatchSize > 0 ? PointCodeLabelBatchSize : 100;
+	const int32 SafeHISMInstanceBatchSize = HISMInstanceBatchSize > 0 ? HISMInstanceBatchSize : 5000;
+	const int32 SafePointCodeLabelBatchSize = PointCodeLabelBatchSize > 0 ? PointCodeLabelBatchSize : 1000;
 
 	const FString NormalizedPath = FAGVMapMapCacheService::NormalizeMapPath(MapJsonPath);
 	if (NormalizedPath.IsEmpty())

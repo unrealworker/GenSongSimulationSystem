@@ -9,8 +9,8 @@ UAGVMapSpawnAGVMapAsyncAction* UAGVMapSpawnAGVMapAsyncAction::SpawnAGVMap(AAGVMa
 	UAGVMapSpawnAGVMapAsyncAction* Node = NewObject<UAGVMapSpawnAGVMapAsyncAction>();
 	Node->Manager = InManager;
 	Node->MapJsonPath = InMapJsonPath;
-	Node->HISMInstanceBatchSize = InHISMInstanceBatchSize > 0 ? InHISMInstanceBatchSize : 2000;
-	Node->PointCodeLabelBatchSize = InPointCodeLabelBatchSize > 0 ? InPointCodeLabelBatchSize : 100;
+	Node->HISMInstanceBatchSize = InHISMInstanceBatchSize > 0 ? InHISMInstanceBatchSize : 5000;
+	Node->PointCodeLabelBatchSize = InPointCodeLabelBatchSize > 0 ? InPointCodeLabelBatchSize : 1000;
 	if (InManager)
 	{
 		Node->RegisterWithGameInstance(InManager);

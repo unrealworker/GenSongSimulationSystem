@@ -25,7 +25,7 @@ public:
 	FAGVMapSpawnAGVMapResultDelegate Progress;
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap", meta = (BlueprintInternalUseOnly = "true"))
-	static UAGVMapSpawnAGVMapAsyncAction* SpawnAGVMap(AAGVMapManager* Manager, const FString& MapJsonPath, int32 HISMInstanceBatchSize = 2000, int32 PointCodeLabelBatchSize = 100);
+	static UAGVMapSpawnAGVMapAsyncAction* SpawnAGVMap(AAGVMapManager* Manager, const FString& MapJsonPath, int32 HISMInstanceBatchSize = 5000, int32 PointCodeLabelBatchSize = 1000);
 
 	virtual void Activate() override;
 
