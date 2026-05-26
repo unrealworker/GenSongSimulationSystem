@@ -9,6 +9,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageGeneratorFinished, float, ElapsedTime, int32, PackageCount);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageNumberChanged, int32, PreviousPackageNumber, int32, CurrentPackageNumber);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageTaskNumberChanged, int32, PreviousTaskNumber, int32, CurrentTaskNumber);
 
 USTRUCT(BlueprintType)
 struct FPackageTransportTask
@@ -16,8 +17,9 @@ struct FPackageTransportTask
 	GENERATED_BODY()
 	
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="PackageTask")
+	int32 TaskID = 0;
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="PackageTask")
 	int32 TaskType = 2;
-	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
 	int32 StartPoint = 1000;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
@@ -32,6 +34,8 @@ struct FPackageTransportTask
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
 	int32 PalletType = 1;
 };
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPackageTaskCreated, const FPackageTransportTask&, CreatedTask);
 
 UCLASS(Abstract)
 class GS_SIMULATIONSYSTEM_API APackageGeneratorBase : public AActor,public IEditorActorCustomParamInterface
@@ -69,6 +73,10 @@ public:
 	// Adds a task and reserves packages from the expectant count. Returns -1 if creation fails.
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	int32 CreatePackageTask(int32 EndPoint, int32 TransportPackageNumber);
+
+	// Adds an externally created task and reserves packages from the expectant count.
+	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
+	bool AddPackageTask(const FPackageTransportTask& NewTask);
 
 	// 判断当前货物生成器自身是否可以接收指定数量的运输任务，子类可重写扩展条件。
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="PackageGenerator")
@@ -111,6 +119,12 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="PackageGenerator")
 	FOnPackageNumberChanged OnPackageNumberChanged;
 
+	UPROPERTY(BlueprintAssignable, Category="PackageGenerator")
+	FOnPackageTaskNumberChanged OnPackageTaskNumberChanged;
+
+	UPROPERTY(BlueprintAssignable, Category="PackageGenerator")
+	FOnPackageTaskCreated OnPackageTaskCreated;
+
 	UPROPERTY(BlueprintReadWrite,Category="PackageGenerator")
 	int32 MaxPackageNumber = 0;
 	UPROPERTY(BlueprintReadWrite,Category="PackageGenerator")
@@ -144,6 +158,8 @@ protected:
 	// 当前货物数量变化时回调，供子类刷新自身逻辑。
 	virtual void HandlePackageCountChanged();
 	void BroadcastPackageNumberChanged(int32 PreviousPackageNumber, int32 CurrentPackageNumber);
+	void BroadcastPackageTaskNumberChanged(int32 PreviousTaskNumber, int32 CurrentTaskNumber);
+	void BroadcastPackageTaskCreated(const FPackageTransportTask& CreatedTask);
 	// Called after a task has removed real packages.
 	virtual void HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask);
 	// 时间缩放系数变化后回调，供子类重算时间相关逻辑。

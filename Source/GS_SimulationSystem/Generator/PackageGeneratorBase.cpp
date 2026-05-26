@@ -31,11 +31,13 @@ void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, i
 	NowPackageNumber = InNowPackageNumber;
 	ExpectantPackageNumber = InNowPackageNumber;
 	PalletType = InPalletType;
+	const int32 PreviousTaskNumber = PackageTaskPool.Num();
 	PackageTaskPool.Empty();
 	NextPackageTaskKey = 0;
 
 	HandleGeneratorInitialized();
 	HandlePackageCountChanged();
+	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
 }
 
 void APackageGeneratorBase::SetNowPackageNumber(int32 InNowPackageNumber)
@@ -115,12 +117,33 @@ int32 APackageGeneratorBase::CreatePackageTask(int32 EndPoint, int32 TransportPa
 	NewTask.EndMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::MapCode);
 	NewTask.TransportPackageNumber = TransportPackageNumber;
 	NewTask.PalletType = PalletType;
+	NewTask.TaskID = NextPackageTaskKey;
 
+	const int32 PreviousTaskNumber = PackageTaskPool.Num();
 	const int32 TaskKey = NextPackageTaskKey++;
 	PackageTaskPool.Add(TaskKey, NewTask);
 	ExpectantPackageNumber -= TransportPackageNumber;
+	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
+	BroadcastPackageTaskCreated(NewTask);
 
 	return TaskKey;
+}
+
+bool APackageGeneratorBase::AddPackageTask(const FPackageTransportTask& NewTask)
+{
+	if (!CanAcceptPackageTask(NewTask.TransportPackageNumber))
+	{
+		return false;
+	}
+
+	const int32 PreviousTaskNumber = PackageTaskPool.Num();
+	const int32 TaskKey = NextPackageTaskKey++;
+	PackageTaskPool.Add(TaskKey, NewTask);
+	ExpectantPackageNumber -= NewTask.TransportPackageNumber;
+	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
+	BroadcastPackageTaskCreated(NewTask);
+
+	return true;
 }
 
 bool APackageGeneratorBase::CanAcceptPackageTask_Implementation(int32 TransportPackageNumber) const
@@ -139,15 +162,18 @@ bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber, int
 		return false;
 	}
 
+	const int32 PreviousTaskNumber = PackageTaskPool.Num();
 	PackageTaskPool.Remove(MatchedTaskKey);
 	SetNowPackageNumberAfterTaskExecution(FMath::Max(NowPackageNumber - MatchedTask.TransportPackageNumber, 0));
 	HandlePackageTaskExecuted(MatchedTask);
+	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
 
 	return true;
 }
 
 bool APackageGeneratorBase::CancelPackageTask(int32 TaskKey)
 {
+	const int32 PreviousTaskNumber = PackageTaskPool.Num();
 	FPackageTransportTask RemovedTask;
 	if (!PackageTaskPool.RemoveAndCopyValue(TaskKey, RemovedTask))
 	{
@@ -155,6 +181,7 @@ bool APackageGeneratorBase::CancelPackageTask(int32 TaskKey)
 	}
 
 	ExpectantPackageNumber = FMath::Clamp(ExpectantPackageNumber + RemovedTask.TransportPackageNumber, 0, NowPackageNumber);
+	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
 	return true;
 }
 
@@ -211,6 +238,21 @@ void APackageGeneratorBase::HandlePackageCountChanged()
 void APackageGeneratorBase::BroadcastPackageNumberChanged(int32 PreviousPackageNumber, int32 CurrentPackageNumber)
 {
 	OnPackageNumberChanged.Broadcast(PreviousPackageNumber, CurrentPackageNumber);
+}
+
+void APackageGeneratorBase::BroadcastPackageTaskNumberChanged(int32 PreviousTaskNumber, int32 CurrentTaskNumber)
+{
+	if (PreviousTaskNumber == CurrentTaskNumber)
+	{
+		return;
+	}
+
+	OnPackageTaskNumberChanged.Broadcast(PreviousTaskNumber, CurrentTaskNumber);
+}
+
+void APackageGeneratorBase::BroadcastPackageTaskCreated(const FPackageTransportTask& CreatedTask)
+{
+	OnPackageTaskCreated.Broadcast(CreatedTask);
 }
 
 void APackageGeneratorBase::HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask)

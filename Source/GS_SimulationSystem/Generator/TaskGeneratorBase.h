@@ -4,11 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "PackageGeneratorBase.h"
 #include "TaskGeneratorBase.generated.h"
 
-class APackageGeneratorBase;
 class ATaskEndPointBase;
 class UTEP_StrategyObjBase;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTaskGeneratorTaskGenerated, const FPackageTransportTask&, GeneratedTask);
 
 //任务终点策略
 UENUM(BlueprintType)
@@ -29,6 +31,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
 	void Start();
 
+	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
+	void Stop();
+
 	UFUNCTION(BlueprintPure, Category="TaskGenerator")
 	TArray<APackageGeneratorBase*> GetPackageGenerators() const;
 
@@ -37,6 +42,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
 	int32 GetTaskEndPoint();
+
+	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
+	bool ConfirmGenerateTask(int32 TaskID);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
 	float GenerateIntervalSeconds = 5.0f;
@@ -56,6 +64,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="TaskGenerator")
 	TArray<TObjectPtr<APackageGeneratorBase>> PackageGenerators;
 
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="TaskGenerator")
+	TMap<int32, FPackageTransportTask> WaitingTaskPool;
+
+	UPROPERTY(BlueprintAssignable, Category="TaskGenerator")
+	FOnTaskGeneratorTaskGenerated OnTaskGenerated;
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -71,10 +85,19 @@ private:
 	// 判断指定货物生成器当前是否允许创建新任务。
 	bool CanCreateTaskForGenerator(const APackageGeneratorBase* PackageGenerator) const;
 
+	int32 GetWaitingTaskCountForGenerator(const APackageGeneratorBase* PackageGenerator) const;
+	int32 GetWaitingTransportPackageNumberForGenerator(const APackageGeneratorBase* PackageGenerator) const;
+	FPackageTransportTask BuildWaitingTask(const APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber);
+	void BroadcastTaskGenerated(const FPackageTransportTask& GeneratedTask);
+
 	FTimerHandle GenerateTimerHandle;
 
 	UPROPERTY()
 	TObjectPtr<UTEP_StrategyObjBase> TaskEndPointStrategyObj;
 
 	EGSS_TaskEndPointStrategy CachedTaskEndPointStrategy = EGSS_TaskEndPointStrategy::Order;
+	int32 NextTaskID = 1;
+
+	UPROPERTY()
+	TMap<int32, TObjectPtr<APackageGeneratorBase>> WaitingTaskPackageGenerators;
 };

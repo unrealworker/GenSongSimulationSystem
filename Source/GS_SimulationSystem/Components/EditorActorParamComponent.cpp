@@ -24,7 +24,7 @@ void UEditorActorParamComponent::Init(const FString& Name, const int32 DT_Unique
 
 	ParamInfo.Name = Name;
 	ParamInfo.DT_UniqueID = DT_UniqueID;
-	ParamInfo.UniqueID_UnixTime = FString::Printf(TEXT("%s_%s"),
+	ParamInfo.UniqueID_UnixTime = FString::Printf(TEXT("%s%s"),
 		*FString::SanitizeFloat(FDateTime::Now().ToUnixTimestampDecimal()),
 		*LexToString(++UniqueIDCounter));
 	UniqueIDUnixTime = ParamInfo.UniqueID_UnixTime;
