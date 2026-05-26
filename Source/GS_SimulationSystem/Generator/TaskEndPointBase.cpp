@@ -18,13 +18,13 @@ ATaskEndPointBase::ATaskEndPointBase()
 FString ATaskEndPointBase::GetEndPoint() const
 {
 	bool IsValid = false;
-	return EditorActorParamComponent ? EditorActorParamComponent->GetCustomParam(GSS_EditorActorParamKeys::BindMapPoint, IsValid) : FString();
+	return EditorActorParamComponent ? EditorActorParamComponent->GetCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint, IsValid) : FString();
 }
 
 TMap<FString, FString> ATaskEndPointBase::GetEditorActorCustomParam_Implementation()
 {
 	TMap<FString, FString> CustomParam;
-	CustomParam.Add(GSS_EditorActorParamKeys::BindMapPoint, FString());
+	CustomParam.Add(GSS_EditorActorParamKeys::GSS_BindMapPoint, FString());
 	return EditorActorParamComponent->InitCustomParam(CustomParam);
 }
 

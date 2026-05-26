@@ -6,8 +6,9 @@
 
 namespace GSS_EditorActorParamKeys
 {
-	inline constexpr TCHAR BindMapPoint[] = TEXT("BindMapPoint");
-	inline constexpr TCHAR MapCode[] = TEXT("MapCode");
-	inline constexpr TCHAR JsonPath[] = TEXT("JsonPath");
-	inline constexpr TCHAR UniqueID_Unix[] = TEXT("UniqueID_Unix");
+	inline constexpr TCHAR GSS_BindMapPoint[] = TEXT("BindMapPoint");
+	inline constexpr TCHAR GSS_MapCode[] = TEXT("MapCode");
+	inline constexpr TCHAR GSS_JsonPath[] = TEXT("JsonPath");
+	inline constexpr TCHAR GSS_UniqueID_Unix[] = TEXT("UniqueID_Unix");
+	inline constexpr TCHAR GSS_AGVType[] = TEXT("AGVType");
 }

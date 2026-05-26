@@ -232,10 +232,10 @@ FPackageTransportTask ATaskGeneratorBase::BuildWaitingTask(const APackageGenerat
 {
 	FPackageTransportTask NewTask;
 	NewTask.TaskID = NextTaskID++;
-	NewTask.StartPoint = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::BindMapPoint);
-	NewTask.StartMapId = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::MapCode);
+	NewTask.StartPoint = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint);
+	NewTask.StartMapId = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
 	NewTask.EndPoint = EndPoint;
-	NewTask.EndMapId = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::MapCode);
+	NewTask.EndMapId = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
 	NewTask.TransportPackageNumber = CurrentTransportPackageNumber;
 	NewTask.PalletType = PackageGenerator->PalletType;
 

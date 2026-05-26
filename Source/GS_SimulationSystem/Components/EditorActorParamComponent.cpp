@@ -65,7 +65,7 @@ TMap<FString, FString> UEditorActorParamComponent::InitCustomParam(TMap<FString,
 
 void UEditorActorParamComponent::SetBindMapPoint(const FString& BindMapPoint)
 {
-	CustomParam.Add(GSS_EditorActorParamKeys::BindMapPoint, BindMapPoint);
+	CustomParam.Add(GSS_EditorActorParamKeys::GSS_BindMapPoint, BindMapPoint);
 }
 
 void UEditorActorParamComponent::SetIsValidInWorld(bool InIsValid)

@@ -34,12 +34,14 @@ public:
 #pragma region EditorActorParamKeys
 
     UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
-    static FString GetParamKey_BindMapPoint() { return GSS_EditorActorParamKeys::BindMapPoint; }
+    static FString GetParamKey_BindMapPoint() { return GSS_EditorActorParamKeys::GSS_BindMapPoint; }
     UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
-    static FString GetParamKey_MapCode() { return GSS_EditorActorParamKeys::MapCode; }
+    static FString GetParamKey_MapCode() { return GSS_EditorActorParamKeys::GSS_MapCode; }
     UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
-    static FString GetParamKey_MapJsonName() { return GSS_EditorActorParamKeys::JsonPath; }
+    static FString GetParamKey_MapJsonName() { return GSS_EditorActorParamKeys::GSS_JsonPath; }
     UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
-    static FString GetParamKey_UniqueID_Unix() { return GSS_EditorActorParamKeys::UniqueID_Unix; }
+    static FString GetParamKey_UniqueID_Unix() { return GSS_EditorActorParamKeys::GSS_UniqueID_Unix; }
+    UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
+    static FString GetParamKey_AGVType() { return GSS_EditorActorParamKeys::GSS_AGVType; }
 #pragma endregion
 };

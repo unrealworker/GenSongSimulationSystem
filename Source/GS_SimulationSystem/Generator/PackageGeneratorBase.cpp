@@ -18,8 +18,8 @@ APackageGeneratorBase::APackageGeneratorBase()
 TMap<FString, FString> APackageGeneratorBase::GetEditorActorCustomParam_Implementation()
 {
 	TMap<FString, FString> CustomParam;
-	CustomParam.Add(GSS_EditorActorParamKeys::BindMapPoint, FString());
-	CustomParam.Add(GSS_EditorActorParamKeys::MapCode, FString());
+	CustomParam.Add(GSS_EditorActorParamKeys::GSS_BindMapPoint, FString());
+	CustomParam.Add(GSS_EditorActorParamKeys::GSS_MapCode, FString());
 	return EditorActorParamComponent->InitCustomParam(CustomParam);
 }
 
@@ -111,10 +111,10 @@ int32 APackageGeneratorBase::CreatePackageTask(int32 EndPoint, int32 TransportPa
 	}
 
 	FPackageTransportTask NewTask;
-	NewTask.StartPoint = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::BindMapPoint);
-	NewTask.StartMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::MapCode);
+	NewTask.StartPoint = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint);
+	NewTask.StartMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
 	NewTask.EndPoint = EndPoint;
-	NewTask.EndMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::MapCode);
+	NewTask.EndMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
 	NewTask.TransportPackageNumber = TransportPackageNumber;
 	NewTask.PalletType = PalletType;
 	NewTask.TaskID = NextPackageTaskKey;
