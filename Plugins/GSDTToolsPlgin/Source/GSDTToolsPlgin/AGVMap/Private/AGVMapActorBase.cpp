@@ -16,7 +16,7 @@
 namespace
 {
 	constexpr float RouteHeightOffset = -0.5f;
-	constexpr float RouteThicknessMultiplier = 1.1f;
+	constexpr float RouteThicknessMultiplier = 1.3f;
 	constexpr int32 MaxPointCodeDigits = 5;
 	constexpr float PointCodeVisibilityUpdateInterval = 0.2f;
 

@@ -30,6 +30,18 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "GS|Language")
     static EGSS_LanguageType GetLanguage();
+
+    UFUNCTION(BlueprintCallable, Category = "GS|Window")
+    static bool SetWindowedMode(int32 Width, int32 Height, float ResolutionScale = 100.0f);
+
+    UFUNCTION(BlueprintCallable, Category = "GS|Window")
+    static bool SetWindowedModeByScreenRatio(float WidthRatio = 0.8f, float HeightRatio = 0.8f, float ResolutionScale = 100.0f);
+
+    UFUNCTION(BlueprintCallable, Category = "GS|Window")
+    static bool SetFullscreenMode(float ResolutionScale = 100.0f);
+
+    UFUNCTION(BlueprintCallable, Category = "GS|Window")
+    static bool SetWindowedFullscreenMode(float ResolutionScale = 100.0f);
     
 #pragma region EditorActorParamKeys
 

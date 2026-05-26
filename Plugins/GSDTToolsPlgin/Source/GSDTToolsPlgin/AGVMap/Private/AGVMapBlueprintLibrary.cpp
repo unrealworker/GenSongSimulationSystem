@@ -47,7 +47,7 @@ float UAGVMapBlueprintLibrary::Distance2D(const FVector& A, const FVector& B)
 
 
 // 计算二项式系数
-int32 BinomialCoefficient(int32 n, int32 k)
+static int32 BinomialCoefficient(int32 n, int32 k)
 {
 	if (k == 0 || k == n)
 		return 1;
