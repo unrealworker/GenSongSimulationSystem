@@ -274,6 +274,34 @@ void UFileBlueprintFunctionLibrary::FStringToBytes(const FString& InString, TArr
 	FMemory::Memcpy(OutBytes.GetData(), Converter.Get(), ByteLen);
 }
 
+bool UFileBlueprintFunctionLibrary::CopyFile(const FString& SourceFilePath, const FString& TargetFilePath)
+{
+	if (SourceFilePath.IsEmpty() || TargetFilePath.IsEmpty() || !FPaths::FileExists(SourceFilePath))
+	{
+		return false;
+	}
+
+	FString DestinationFilePath = TargetFilePath;
+	if (FPaths::DirectoryExists(TargetFilePath) || FPaths::GetExtension(TargetFilePath).IsEmpty())
+	{
+		DestinationFilePath = FPaths::Combine(TargetFilePath, FPaths::GetCleanFilename(SourceFilePath));
+	}
+
+	if (FPaths::FileExists(DestinationFilePath))
+	{
+		return true;
+	}
+
+	const FString DestinationDirectory = FPaths::GetPath(DestinationFilePath);
+	if (DestinationDirectory.IsEmpty())
+	{
+		return false;
+	}
+
+	IFileManager::Get().MakeDirectory(*DestinationDirectory, true);
+	return IFileManager::Get().Copy(*DestinationFilePath, *SourceFilePath, true, true) == COPY_OK;
+}
+
 int32 UFileBlueprintFunctionLibrary::GetStringLength(const FString& InString, int32 ChineseCharLen)
 {
 	if (InString.IsEmpty())

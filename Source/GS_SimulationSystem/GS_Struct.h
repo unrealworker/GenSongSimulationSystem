@@ -89,6 +89,31 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SavedImageData
 	TArray<uint8> ImageBytes;
 };
 
+//AGV地图配置
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_SavedAGVMapConfigInfo
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedAGVMap")
+	FVector WorldLocation;
+	
+};
+
+//AGV地图存储数据列表
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_SavedAGVMapInfo
+{
+	GENERATED_BODY()
+	
+	//地图路径
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedAGVMap")
+	FString MapFilePath;
+	//子地图的配置信息
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedAGVMap")
+	TMap<int32,FGSS_SavedAGVMapConfigInfo> MapCodeConfig;
+};
+
 //编辑对象存储数据列表
 USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessageList
@@ -102,6 +127,9 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessageList
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
 	FGSS_SavedImageData SavedIcon; 
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
+	FGSS_SavedAGVMapInfo SavedAGVMap;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
 	TArray<FGSS_SavedMessage_EditorActor> EditorActorList;

@@ -27,6 +27,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "File")
 	static void FStringToBytes(const FString& InString, TArray<uint8>& OutBytes);
+	
+	UFUNCTION(BlueprintCallable, Category = "File")
+	static bool CopyFile(const FString& SourceFilePath,const FString& TargetFilePath);
 
 	// 由图片字节创建可保存的图片数据结构。
 	UFUNCTION(BlueprintPure, Category = "File|Image")
