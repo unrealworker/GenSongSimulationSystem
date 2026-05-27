@@ -36,3 +36,10 @@ ULanguageComponent* AGSS_GameModeBase::GetLanguageComponent() const
 {
 	return LanguageComponent;
 }
+
+void AGSS_GameModeBase::SetTimeFactor(float NewTimeFactor)
+{
+	TimeFactor = FMath::Clamp(NewTimeFactor,0.1,5);
+}
+
+

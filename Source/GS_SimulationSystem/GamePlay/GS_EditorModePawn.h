@@ -32,6 +32,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Movement")
 	void SetMoveSpeed(float NewMoveSpeed);
 
+	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Camera")
+	void SetLocationAndView(const FVector& Location, float Pitch, float Yaw);
+
 	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Rotation")
 	void RotateYaw(float AxisValue);
 
@@ -39,10 +42,10 @@ public:
 	void RotatePitch(float AxisValue);
 
 	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors"))
-	void FocusActorsInView(const TArray<AActor*>& Actors, float PaddingScale = 2.0f);
+	void FocusActorsInView(const TArray<AActor*>& Actors, float PaddingScale = 2.0f, bool bForceTopDownView = false);
 
 	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors"))
-	void FocusActorsInViewSmooth(const TArray<AActor*>& Actors, float PaddingScale = 2.0f, float InterpSpeed = 8.0f);
+	void FocusActorsInViewSmooth(const TArray<AActor*>& Actors, float PaddingScale = 2.0f, float InterpSpeed = 8.0f, bool bForceTopDownView = false);
 	
 
 protected:
@@ -79,7 +82,7 @@ protected:
 	bool bIsCanMove;
 
 private:
-	bool TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const;
+	bool TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, bool bForceTopDownView, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const;
 	void UpdateFocusInterpolation(float DeltaTime);
 
 	FVector MovementInput;

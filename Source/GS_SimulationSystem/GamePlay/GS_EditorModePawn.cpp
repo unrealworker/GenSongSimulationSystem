@@ -116,6 +116,24 @@ void AGS_EditorModePawn::SetMoveSpeed(float NewMoveSpeed)
 	MoveSpeed = FMath::Clamp(NewMoveSpeed, SafeMinSpeed, SafeMaxSpeed);
 }
 
+void AGS_EditorModePawn::SetLocationAndView(const FVector& Location, float Pitch, float Yaw)
+{
+	if (!SpringArm)
+	{
+		return;
+	}
+
+	bIsFocusInterpolating = false;
+	SetActorLocation(Location);
+	SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
+
+	FRotator SpringArmRotation = SpringArm->GetRelativeRotation();
+	SpringArmRotation.Pitch = FMath::Clamp(Pitch, FMath::Min(MinPitchAngle, MaxPitchAngle), FMath::Max(MinPitchAngle, MaxPitchAngle));
+	SpringArmRotation.Yaw = 0.0f;
+	SpringArmRotation.Roll = 0.0f;
+	SpringArm->SetRelativeRotation(SpringArmRotation);
+}
+
 void AGS_EditorModePawn::RotateYaw(float AxisValue)
 {
 	if (!bIsCanMove || bIsFocusInterpolating) return;
@@ -147,11 +165,11 @@ void AGS_EditorModePawn::RotatePitch(float AxisValue)
 	SpringArm->SetRelativeRotation(RelativeRotation);
 }
 
-void AGS_EditorModePawn::FocusActorsInView(const TArray<AActor*>& Actors, float PaddingScale)
+void AGS_EditorModePawn::FocusActorsInView(const TArray<AActor*>& Actors, float PaddingScale, bool bForceTopDownView)
 {
 	FVector TargetPawnLocation = FVector::ZeroVector;
 	FRotator TargetSpringArmRotation = FRotator::ZeroRotator;
-	if (!TryCalculateFocusTarget(Actors, PaddingScale, TargetPawnLocation, TargetSpringArmRotation))
+	if (!TryCalculateFocusTarget(Actors, PaddingScale, bForceTopDownView, TargetPawnLocation, TargetSpringArmRotation))
 	{
 		return;
 	}
@@ -161,11 +179,11 @@ void AGS_EditorModePawn::FocusActorsInView(const TArray<AActor*>& Actors, float 
 	SpringArm->SetRelativeRotation(TargetSpringArmRotation);
 }
 
-void AGS_EditorModePawn::FocusActorsInViewSmooth(const TArray<AActor*>& Actors, float PaddingScale, float InterpSpeed)
+void AGS_EditorModePawn::FocusActorsInViewSmooth(const TArray<AActor*>& Actors, float PaddingScale, float InterpSpeed, bool bForceTopDownView)
 {
 	FVector TargetPawnLocation = FVector::ZeroVector;
 	FRotator TargetSpringArmRotation = FRotator::ZeroRotator;
-	if (!TryCalculateFocusTarget(Actors, PaddingScale, TargetPawnLocation, TargetSpringArmRotation))
+	if (!TryCalculateFocusTarget(Actors, PaddingScale, bForceTopDownView, TargetPawnLocation, TargetSpringArmRotation))
 	{
 		return;
 	}
@@ -176,7 +194,7 @@ void AGS_EditorModePawn::FocusActorsInViewSmooth(const TArray<AActor*>& Actors, 
 	bIsFocusInterpolating = true;
 }
 
-bool AGS_EditorModePawn::TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const
+bool AGS_EditorModePawn::TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, bool bForceTopDownView, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const
 {
 	if (!SpringArm || !Camera)
 	{
@@ -206,14 +224,18 @@ bool AGS_EditorModePawn::TryCalculateFocusTarget(const TArray<AActor*>& Actors, 
 	const FVector FocusCenter = Bounds.Origin;
 	const float SafePaddingScale = FMath::Max(PaddingScale, 1.0f);
 	const FVector CameraLocation = Camera->GetComponentLocation();
-	const FVector ViewDirectionToCenter = (FocusCenter - CameraLocation).GetSafeNormal();
+	const FRotator ForcedTopDownRotation(-55.0f, GetActorRotation().Yaw, 0.0f);
+	const FRotator InitialCameraRotation = bForceTopDownView ? ForcedTopDownRotation : Camera->GetComponentRotation();
+	const FVector ViewDirectionToCenter = bForceTopDownView
+		? InitialCameraRotation.Vector().GetSafeNormal()
+		: (FocusCenter - CameraLocation).GetSafeNormal();
 	if (ViewDirectionToCenter.IsNearlyZero())
 	{
 		return false;
 	}
 
-	const FVector CameraRight = Camera->GetRightVector().GetSafeNormal();
-	const FVector CameraUp = Camera->GetUpVector().GetSafeNormal();
+	const FVector CameraRight = FRotationMatrix(InitialCameraRotation).GetUnitAxis(EAxis::Y);
+	const FVector CameraUp = FRotationMatrix(InitialCameraRotation).GetUnitAxis(EAxis::Z);
 
 	float MaxProjectedHalfWidth = 0.0f;
 	float MaxProjectedHalfHeight = 0.0f;
@@ -258,7 +280,9 @@ bool AGS_EditorModePawn::TryCalculateFocusTarget(const TArray<AActor*>& Actors, 
 	const float RequiredDistance = FMath::Max(RequiredDistanceForHalfHeight, FMath::Max(RequiredDistanceForHalfWidth, RequiredDistanceForSphere));
 
 	const FVector TargetCameraLocation = FocusCenter - (ViewDirectionToCenter * FMath::Max(RequiredDistance, 1.0f));
-	const FRotator TargetCameraRotation = UKismetMathLibrary::FindLookAtRotation(TargetCameraLocation, FocusCenter);
+	const FRotator TargetCameraRotation = bForceTopDownView
+		? ForcedTopDownRotation
+		: UKismetMathLibrary::FindLookAtRotation(TargetCameraLocation, FocusCenter);
 	const FRotator PawnRotation = GetActorRotation();
 	OutTargetSpringArmRotation = (TargetCameraRotation - PawnRotation).GetNormalized();
 	const FVector TargetSocketOffsetWorld = FRotationMatrix(PawnRotation + OutTargetSpringArmRotation).TransformVector(SpringArm->SocketOffset);

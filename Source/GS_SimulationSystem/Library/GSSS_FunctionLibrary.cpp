@@ -325,6 +325,23 @@ EGSS_LanguageType UGSSS_FunctionLibrary::GetLanguage()
     return LanguageGameMode->GetLanguage();
 }
 
+float UGSSS_FunctionLibrary::GetGSSTimeFactor(float& MultiFactor)
+{
+    MultiFactor = 1.f;
+    UWorld* World = GetActiveGameWorld();
+    if (!IsValid(World))
+    {
+        return 1.;
+    }
+    const AGSS_GameModeBase* GSSGameMode = Cast<AGSS_GameModeBase>(World->GetAuthGameMode());
+    if (!IsValid(GSSGameMode))
+    {
+        return 1.;
+    }
+    MultiFactor = 1./GSSGameMode->GetTimeFactor();
+    return GSSGameMode->GetTimeFactor();
+}
+
 bool UGSSS_FunctionLibrary::SetWindowedMode(int32 Width, int32 Height, float ResolutionScale)
 {
     return ApplyWindowSettings(EWindowMode::Windowed, Width, Height, ResolutionScale);

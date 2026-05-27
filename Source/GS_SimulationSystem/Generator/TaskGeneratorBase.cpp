@@ -231,7 +231,7 @@ int32 ATaskGeneratorBase::GetWaitingTransportPackageNumberForGenerator(const APa
 FPackageTransportTask ATaskGeneratorBase::BuildWaitingTask(const APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber)
 {
 	FPackageTransportTask NewTask;
-	NewTask.TaskID = NextTaskID++;
+	NewTask.TaskID = static_cast<int32>(FDateTime::Now().ToUnixTimestamp()) + NextTaskID++;
 	NewTask.StartPoint = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint);
 	NewTask.StartMapId = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
 	NewTask.EndPoint = EndPoint;

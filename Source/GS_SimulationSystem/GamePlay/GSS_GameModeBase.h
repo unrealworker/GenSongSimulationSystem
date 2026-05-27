@@ -33,7 +33,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "GS|Language")
 	ULanguageComponent* GetLanguageComponent() const;
 
+	UFUNCTION(BlueprintCallable, Category = "GS|Time")
+	float GetTimeFactor() const { return TimeFactor; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GS|Language")
 	TObjectPtr<ULanguageComponent> LanguageComponent;
+	
+	UFUNCTION(BlueprintCallable, Category = "GS|Time")
+	void SetTimeFactor(float NewTimeFactor);
+	//时间系数，控制倍速
+	float TimeFactor = 1.;
 };
