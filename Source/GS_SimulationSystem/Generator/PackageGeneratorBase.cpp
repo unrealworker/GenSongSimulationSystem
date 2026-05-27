@@ -2,6 +2,7 @@
 
 
 #include "PackageGeneratorBase.h"
+#include "Components/SphereComponent.h"
 #include "../Components/EditorActorParamComponent.h"
 #include "GS_SimulationSystem/GSS_EditorActorParamKeys.h"
 #include "GS_SimulationSystem/Library/GSSS_FunctionLibrary.h"
@@ -13,6 +14,12 @@ APackageGeneratorBase::APackageGeneratorBase()
 	PrimaryActorTick.bCanEverTick = true;
 	
 	EditorActorParamComponent = CreateDefaultSubobject<UEditorActorParamComponent>(TEXT("EditorActorParamComponent"));
+	OverlapSphereComponent = CreateDefaultSubobject<USphereComponent>(TEXT("OverlapSphereComponent"));
+	SetRootComponent(OverlapSphereComponent);
+	OverlapSphereComponent->InitSphereRadius(32.0f);
+	OverlapSphereComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	OverlapSphereComponent->SetCollisionProfileName(TEXT("OverlapAll"));
+	OverlapSphereComponent->SetGenerateOverlapEvents(true);
 }
 
 TMap<FString, FString> APackageGeneratorBase::GetEditorActorCustomParam_Implementation()
@@ -72,6 +79,19 @@ void APackageGeneratorBase::SetTimeDilationScale(float NewTimeDilationScale)
 {
 	TimeDilationScale = FMath::Max(NewTimeDilationScale, 0.0f);
 	HandleTimeDilationScaleChanged();
+}
+
+void APackageGeneratorBase::SetOverlapSphereRadius(float NewRadius)
+{
+	if (OverlapSphereComponent)
+	{
+		OverlapSphereComponent->SetSphereRadius(FMath::Max(NewRadius, 0.0f));
+	}
+}
+
+float APackageGeneratorBase::GetOverlapSphereRadius() const
+{
+	return OverlapSphereComponent ? OverlapSphereComponent->GetUnscaledSphereRadius() : 0.0f;
 }
 
 int32 APackageGeneratorBase::GetMaxPackageNumber() const

@@ -7,6 +7,8 @@
 #include "../Interface/EditorActorCustomParamInterface.h"
 #include "PackageGeneratorBase.generated.h"
 
+class USphereComponent;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageGeneratorFinished, float, ElapsedTime, int32, PackageCount);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageNumberChanged, int32, PreviousPackageNumber, int32, CurrentPackageNumber);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageTaskNumberChanged, int32, PreviousTaskNumber, int32, CurrentTaskNumber);
@@ -49,6 +51,12 @@ public:
 	// 设置模拟时间缩放系数，供各子类的时间逻辑使用。
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	virtual void SetTimeDilationScale(float NewTimeDilationScale = 1.0f);
+
+	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
+	void SetOverlapSphereRadius(float NewRadius);
+
+	UFUNCTION(BlueprintPure, Category="PackageGenerator")
+	float GetOverlapSphereRadius() const;
 
 	// 返回生成器配置的最大货物数量。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
@@ -146,6 +154,9 @@ protected:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PackageGenerator")
 	UEditorActorParamComponent* EditorActorParamComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PackageGenerator")
+	USphereComponent* OverlapSphereComponent;
 
 	// 提供给具体子类的公共初始化入口。
 	void InitializeGeneratorState(int32 InMaxPackageNumber = 0, int32 InNowPackageNumber = 0, int32 InPalletType = 1);
