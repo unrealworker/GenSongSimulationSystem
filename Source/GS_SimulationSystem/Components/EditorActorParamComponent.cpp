@@ -15,7 +15,7 @@ UEditorActorParamComponent::UEditorActorParamComponent()
 	// ...
 }
 
-void UEditorActorParamComponent::Init(const FString& Name, const int32 DT_UniqueID, FString& UniqueIDUnixTime)
+void UEditorActorParamComponent::Init(const FString& Name, const FString DT_UniqueID, FString& UniqueIDUnixTime)
 {
 	static FCriticalSection UniqueIDCriticalSection;
 	static int64 UniqueIDCounter = 0;
@@ -23,7 +23,7 @@ void UEditorActorParamComponent::Init(const FString& Name, const int32 DT_Unique
 	FScopeLock Lock(&UniqueIDCriticalSection);
 
 	ParamInfo.Name = Name;
-	ParamInfo.DT_UniqueID = DT_UniqueID;
+	ParamInfo.DT_Row = DT_UniqueID;
 	ParamInfo.UniqueID_UnixTime = FString::Printf(TEXT("%s%s"),
 		*FString::SanitizeFloat(FDateTime::Now().ToUnixTimestampDecimal()),
 		*LexToString(++UniqueIDCounter));

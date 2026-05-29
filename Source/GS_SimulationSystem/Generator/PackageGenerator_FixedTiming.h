@@ -42,7 +42,12 @@ private:
 
 	FTimerHandle FinishedEventTimerHandle;
 
+	UPROPERTY()
 	float CountdownDurationSeconds = 60.0f;
+
+	UPROPERTY()
 	int32 RemovedPackageCount = 0;
+
+	UPROPERTY()
 	bool bHasFinished = false;
 };

@@ -15,9 +15,9 @@ struct GS_SIMULATIONSYSTEM_API FGSS_EditorActorParamInfo
 	FString UniqueID_UnixTime = "";
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EditorActorParam")
 	FString Name ="";
-	//配置表中的ID
+	//配置表中的Row
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EditorActorParam")
-	int32 DT_UniqueID = 0;
+	FString DT_Row = "";
 	//是否有效，可能进入删除缓冲区
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EditorActorParam")
 	bool IsValidInWorld  = true;
@@ -33,7 +33,7 @@ public:
 	UEditorActorParamComponent();
 	
 	UFUNCTION(BlueprintCallable,Category = "EditorActorParamComponent")
-	void Init(const FString& Name,const int32 DT_UniqueID, FString& UniqueIDUnixTime);
+	void Init(const FString& Name,const FString DT_UniqueID, FString& UniqueIDUnixTime);
 	
 	UFUNCTION(BlueprintPure,Category = "EditorActorParamComponent")
 	FGSS_EditorActorParamInfo GetParam();

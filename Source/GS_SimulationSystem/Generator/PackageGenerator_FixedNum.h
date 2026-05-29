@@ -62,7 +62,12 @@ private:
 	FTimerHandle IncreaseTimerHandle;
 	FTimerHandle OverflowEventTimerHandle;
 
+	UPROPERTY()
 	float IncreaseIntervalSeconds = 1.0f;
+
+	UPROPERTY()
 	int32 IncreasePackageCount = 0;
+
+	UPROPERTY()
 	int32 RemovedPackageCount = 0;
 };

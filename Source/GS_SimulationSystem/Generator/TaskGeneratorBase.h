@@ -95,7 +95,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTEP_StrategyObjBase> TaskEndPointStrategyObj;
 
+	UPROPERTY()
 	EGSS_TaskEndPointStrategy CachedTaskEndPointStrategy = EGSS_TaskEndPointStrategy::Order;
+
+	UPROPERTY()
 	int32 NextTaskID = 1;
 
 	UPROPERTY()

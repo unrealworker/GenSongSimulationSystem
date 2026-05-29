@@ -180,9 +180,13 @@ protected:
 	// 返回内部使用的累计模拟时间。
 	float GetElapsedTimeSinceInitialized() const;
 
+	UPROPERTY()
 	bool bIsGeneratorInitialized = false;
+
+	UPROPERTY()
 	float ElapsedSimulatedTimeSeconds = 0.0f;
 
+	UPROPERTY()
 	int32 NextPackageTaskKey = 0;
 
 	int32 GetTotalTaskTransportPackageNumber() const;

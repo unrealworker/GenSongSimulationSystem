@@ -12,9 +12,6 @@ USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_RuntimeEditorActorData : public FTableRowBase
 {
 	GENERATED_BODY()
-	//唯一ID,用于查找配置
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
-	int32 UniqueID = 0;
 	//CodeID,用于AGV模型数据匹配
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	FString CodeID = "";
@@ -42,9 +39,6 @@ USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_ActorTypeMenuData : public FTableRowBase
 {
 	GENERATED_BODY()
-	//唯一ID,用于查找配置
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
-	int32 UniqueID = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	FName ActorName = "";
 	//所属类型
@@ -69,7 +63,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessage_EditorActor
 	GENERATED_BODY()
 	//类型唯一ID,用于查找配置类型
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
-	int32 TypeUniqueID = 0;
+	FString TypeUniqueID = "";
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	FTransform Transform = FTransform::Identity;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
