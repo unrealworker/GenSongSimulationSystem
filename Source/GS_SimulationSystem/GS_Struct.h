@@ -33,7 +33,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_RuntimeEditorActorData : public FTableRowBas
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RuntimeEditorActor")
 	bool bIsInEditorMenu = true;
 };
-
+ 
 //Runtime下，可编辑对象类别属性
 USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_ActorTypeMenuData : public FTableRowBase
