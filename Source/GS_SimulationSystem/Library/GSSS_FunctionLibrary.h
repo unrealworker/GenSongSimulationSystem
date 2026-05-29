@@ -48,5 +48,9 @@ public:
     static FString GetParamKey_UniqueID_Unix() { return GSS_EditorActorParamKeys::GSS_UniqueID_Unix; }
     UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
     static FString GetParamKey_AGVType() { return GSS_EditorActorParamKeys::GSS_AGVType; }
+	UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
+	static FString GetParamKey_NULL_AGVCode() { return GSS_EditorActorParamKeys::GSS_NULLAgvMeshCode; }
+	UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
+	static FString GetParamKey_NULL_AGVRow() { return GSS_EditorActorParamKeys::GSS_NULLAgvRow; }
 #pragma endregion
 };
