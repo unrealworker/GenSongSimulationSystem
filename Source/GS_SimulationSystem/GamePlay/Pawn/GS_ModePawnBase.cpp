@@ -1,0 +1,203 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#include "GS_ModePawnBase.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/SphereComponent.h"
+#include "Engine/Engine.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/SpringArmComponent.h"
+
+AGS_ModePawnBase::AGS_ModePawnBase()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	SphereCollision = CreateDefaultSubobject<USphereComponent>(TEXT("SphereCollision"));
+	SetRootComponent(SphereCollision);
+	SphereCollision->InitSphereRadius(32.0f);
+	SphereCollision->SetCollisionProfileName(TEXT("Pawn"));
+
+	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
+	SpringArm->SetupAttachment(SphereCollision);
+	SpringArm->TargetArmLength = 1.0f;
+	SpringArm->bDoCollisionTest = false;
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
+
+	bIsFlyToActive = false;
+	FlyToTargetLocation = FVector::ZeroVector;
+	FlyToTargetPitch = 0.0f;
+	FlyToTargetYaw = 0.0f;
+	FlyToTargetSpringArmLength = 1.0f;
+	FlyToInterpSpeed = 5.0f;
+}
+
+void AGS_ModePawnBase::BeginPlay()
+{
+	Super::BeginPlay();
+}
+
+void AGS_ModePawnBase::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	UpdateFlyTo(DeltaTime);
+}
+
+void AGS_ModePawnBase::FlyTo(const FVector& TargetWorldLocation, float TargetPitch, float TargetYaw, float TargetSpringArmLength, float InterpSpeed)
+{
+	FlyToTargetLocation = ClampFlyToLocation(TargetWorldLocation);
+	FlyToTargetPitch = ClampFlyToPitch(TargetPitch);
+	FlyToTargetYaw = TargetYaw;
+	FlyToTargetSpringArmLength = ClampFlyToSpringArmLength(TargetSpringArmLength);
+	FlyToInterpSpeed = FMath::Max(InterpSpeed, KINDA_SMALL_NUMBER);
+	bIsFlyToActive = true;
+}
+
+bool AGS_ModePawnBase::FocusActors(const TArray<AActor*>& Actors, float ScreenRatio, float InterpSpeed, bool bForceTopDownView)
+{
+	FBox CombinedBounds(ForceInit);
+	for (const AActor* Actor : Actors)
+	{
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+
+		const FBox ActorBounds = Actor->GetComponentsBoundingBox(true, true);
+		if (ActorBounds.IsValid)
+		{
+			CombinedBounds += ActorBounds;
+		}
+	}
+
+	if (!CombinedBounds.IsValid || !Camera)
+	{
+		return false;
+	}
+
+	FVector2D ViewportSize = FVector2D::ZeroVector;
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->GetViewportSize(ViewportSize);
+	}
+
+	const float ViewportWidth = ViewportSize.X > 0.0f ? ViewportSize.X : 1920.0f;
+	const float ViewportHeight = ViewportSize.Y > 0.0f ? ViewportSize.Y : 1080.0f;
+	const float AspectRatio = ViewportWidth / ViewportHeight;
+	const float SafeScreenRatio = FMath::Clamp(ScreenRatio, 0.1f, 1.0f);
+	const float HalfHorizontalFOVRadians = FMath::DegreesToRadians(FMath::Max(Camera->FieldOfView * 0.5f, 1.0f));
+	const float HalfVerticalFOVRadians = FMath::Atan(FMath::Tan(HalfHorizontalFOVRadians) / AspectRatio);
+	const float HorizontalTan = FMath::Tan(HalfHorizontalFOVRadians);
+	const float VerticalTan = FMath::Tan(HalfVerticalFOVRadians);
+	if (HorizontalTan <= KINDA_SMALL_NUMBER || VerticalTan <= KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const FVector BoundsCenter = CombinedBounds.GetCenter();
+	const float TargetPitch = bForceTopDownView ? -55.0f : GetViewPitch();
+	const float TargetYaw = GetViewYaw();
+	const FRotator ViewRotation(TargetPitch, TargetYaw, 0.0f);
+	const FVector ViewForward = FRotationMatrix(ViewRotation).GetUnitAxis(EAxis::X);
+	const FVector ViewRight = FRotationMatrix(ViewRotation).GetUnitAxis(EAxis::Y);
+	const FVector ViewUp = FRotationMatrix(ViewRotation).GetUnitAxis(EAxis::Z);
+
+	float RequiredSpringArmLength = 1.0f;
+	for (int32 CornerIndex = 0; CornerIndex < 8; ++CornerIndex)
+	{
+		const FVector Corner(
+			(CornerIndex & 1) ? CombinedBounds.Max.X : CombinedBounds.Min.X,
+			(CornerIndex & 2) ? CombinedBounds.Max.Y : CombinedBounds.Min.Y,
+			(CornerIndex & 4) ? CombinedBounds.Max.Z : CombinedBounds.Min.Z);
+		const FVector OffsetFromCenter = Corner - BoundsCenter;
+		const float ForwardOffset = FVector::DotProduct(OffsetFromCenter, ViewForward);
+		const float RightOffset = FMath::Abs(FVector::DotProduct(OffsetFromCenter, ViewRight));
+		const float UpOffset = FMath::Abs(FVector::DotProduct(OffsetFromCenter, ViewUp));
+		RequiredSpringArmLength = FMath::Max(RequiredSpringArmLength, RightOffset / (SafeScreenRatio * HorizontalTan) - ForwardOffset);
+		RequiredSpringArmLength = FMath::Max(RequiredSpringArmLength, UpOffset / (SafeScreenRatio * VerticalTan) - ForwardOffset);
+	}
+
+	FlyTo(BoundsCenter, TargetPitch, TargetYaw, RequiredSpringArmLength, InterpSpeed);
+	return true;
+}
+
+FVector AGS_ModePawnBase::ClampFlyToLocation(const FVector& InLocation) const
+{
+	return InLocation;
+}
+
+float AGS_ModePawnBase::ClampFlyToPitch(float InPitch) const
+{
+	return InPitch;
+}
+
+float AGS_ModePawnBase::ClampFlyToSpringArmLength(float InSpringArmLength) const
+{
+	return FMath::Max(InSpringArmLength, 1.0f);
+}
+
+FVector AGS_ModePawnBase::GetViewLocation() const
+{
+	return GetActorLocation();
+}
+
+float AGS_ModePawnBase::GetViewPitch() const
+{
+	return SpringArm ? SpringArm->GetRelativeRotation().Pitch : 0.0f;
+}
+
+float AGS_ModePawnBase::GetViewYaw() const
+{
+	return GetActorRotation().Yaw;
+}
+
+float AGS_ModePawnBase::GetViewSpringArmLength() const
+{
+	return SpringArm ? SpringArm->TargetArmLength : 1.0f;
+}
+
+void AGS_ModePawnBase::ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength)
+{
+	SetActorLocation(WorldLocation);
+	SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
+	if (SpringArm)
+	{
+		SpringArm->TargetArmLength = SpringArmLength;
+		SpringArm->SetRelativeRotation(FRotator(Pitch, 0.0f, 0.0f));
+	}
+}
+
+void AGS_ModePawnBase::StopFlyTo()
+{
+	bIsFlyToActive = false;
+}
+
+bool AGS_ModePawnBase::IsFlyToActive() const
+{
+	return bIsFlyToActive;
+}
+
+void AGS_ModePawnBase::UpdateFlyTo(float DeltaTime)
+{
+	if (!bIsFlyToActive)
+	{
+		return;
+	}
+
+	const FVector NewLocation = FMath::VInterpTo(GetViewLocation(), FlyToTargetLocation, DeltaTime, FlyToInterpSpeed);
+	const float NewPitch = FMath::FInterpTo(GetViewPitch(), FlyToTargetPitch, DeltaTime, FlyToInterpSpeed);
+	const float NewYaw = FMath::FInterpTo(GetViewYaw(), FlyToTargetYaw, DeltaTime, FlyToInterpSpeed);
+	const float NewSpringArmLength = FMath::FInterpTo(GetViewSpringArmLength(), FlyToTargetSpringArmLength, DeltaTime, FlyToInterpSpeed);
+	ApplyViewState(NewLocation, NewPitch, NewYaw, NewSpringArmLength);
+
+	const bool bLocationReached = NewLocation.Equals(FlyToTargetLocation, 1.0f);
+	const bool bPitchReached = FMath::IsNearlyEqual(NewPitch, FlyToTargetPitch, 0.2f);
+	const bool bYawReached = FMath::IsNearlyEqual(NewYaw, FlyToTargetYaw, 0.2f);
+	const bool bArmReached = FMath::IsNearlyEqual(NewSpringArmLength, FlyToTargetSpringArmLength, 1.0f);
+	if (bLocationReached && bPitchReached && bYawReached && bArmReached)
+	{
+		ApplyViewState(FlyToTargetLocation, FlyToTargetPitch, FlyToTargetYaw, FlyToTargetSpringArmLength);
+		bIsFlyToActive = false;
+	}
+}

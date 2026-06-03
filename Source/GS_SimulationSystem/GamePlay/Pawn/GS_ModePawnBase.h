@@ -1,0 +1,62 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "GS_ModePawnBase.generated.h"
+
+class AActor;
+class UCameraComponent;
+class USphereComponent;
+class USpringArmComponent;
+
+UCLASS(Abstract, Blueprintable)
+class GS_SIMULATIONSYSTEM_API AGS_ModePawnBase : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AGS_ModePawnBase();
+
+	virtual void Tick(float DeltaTime) override;
+
+	UFUNCTION(BlueprintCallable, Category = "GS|Mode Pawn|Camera")
+	virtual void FlyTo(const FVector& TargetWorldLocation, float TargetPitch, float TargetYaw, float TargetSpringArmLength, float InterpSpeed = 5.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "GS|Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors"))
+	virtual bool FocusActors(const TArray<AActor*>& Actors, float ScreenRatio = 0.5f, float InterpSpeed = 10.0f, bool bForceTopDownView = false);
+
+protected:
+	virtual void BeginPlay() override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GS|Mode Pawn|Components")
+	TObjectPtr<USphereComponent> SphereCollision;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GS|Mode Pawn|Components")
+	TObjectPtr<USpringArmComponent> SpringArm;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GS|Mode Pawn|Components")
+	TObjectPtr<UCameraComponent> Camera;
+
+	virtual FVector ClampFlyToLocation(const FVector& InLocation) const;
+	virtual float ClampFlyToPitch(float InPitch) const;
+	virtual float ClampFlyToSpringArmLength(float InSpringArmLength) const;
+	virtual FVector GetViewLocation() const;
+	virtual float GetViewPitch() const;
+	virtual float GetViewYaw() const;
+	virtual float GetViewSpringArmLength() const;
+	virtual void ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength);
+	void StopFlyTo();
+	bool IsFlyToActive() const;
+
+private:
+	void UpdateFlyTo(float DeltaTime);
+
+	bool bIsFlyToActive;
+	FVector FlyToTargetLocation;
+	float FlyToTargetPitch;
+	float FlyToTargetYaw;
+	float FlyToTargetSpringArmLength;
+	float FlyToInterpSpeed;
+};

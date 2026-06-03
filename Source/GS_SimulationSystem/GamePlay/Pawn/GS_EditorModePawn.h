@@ -3,15 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Pawn.h"
+#include "GS_ModePawnBase.h"
 #include "GS_EditorModePawn.generated.h"
 
-class UCameraComponent;
-class USphereComponent;
-class USpringArmComponent;
-
 UCLASS(Blueprintable)
-class GS_SIMULATIONSYSTEM_API AGS_EditorModePawn : public APawn
+class GS_SIMULATIONSYSTEM_API AGS_EditorModePawn : public AGS_ModePawnBase
 {
 	GENERATED_BODY()
 
@@ -19,6 +15,7 @@ public:
 	AGS_EditorModePawn();
 
 	virtual void Tick(float DeltaTime) override;
+	virtual bool FocusActors(const TArray<AActor*>& Actors, float ScreenRatio = 0.5f, float InterpSpeed = 10.0f, bool bForceTopDownView = false) override;
 
 	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Movement")
 	void MoveForwardBackward(float AxisValue);
@@ -50,15 +47,10 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GS|Editor Mode Pawn|Components")
-	TObjectPtr<USphereComponent> SphereCollision;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GS|Editor Mode Pawn|Components")
-	TObjectPtr<USpringArmComponent> SpringArm;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GS|Editor Mode Pawn|Components")
-	TObjectPtr<UCameraComponent> Camera;
+	virtual float ClampFlyToPitch(float InPitch) const override;
+	virtual float ClampFlyToSpringArmLength(float InSpringArmLength) const override;
+	virtual float GetViewSpringArmLength() const override;
+	virtual void ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GS|Editor Mode Pawn|Movement", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float MoveSpeed;

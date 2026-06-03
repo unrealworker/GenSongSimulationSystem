@@ -11,23 +11,11 @@
 
 AGS_EditorModePawn::AGS_EditorModePawn()
 {
-	PrimaryActorTick.bCanEverTick = true;
-
-	SphereCollision = CreateDefaultSubobject<USphereComponent>(TEXT("SphereCollision"));
-	SetRootComponent(SphereCollision);
-	SphereCollision->InitSphereRadius(32.0f);
-	SphereCollision->SetCollisionProfileName(TEXT("Pawn"));
-
-	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
-	SpringArm->SetupAttachment(SphereCollision);
 	SpringArm->TargetArmLength = 1.0f;
 	SpringArm->bEnableCameraLag = true;
 	SpringArm->CameraLagSpeed = 5.0f;
 	SpringArm->bEnableCameraRotationLag = true;
 	SpringArm->CameraRotationLagSpeed = 5.0f;
-
-	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
-	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
 	
 	MoveSpeed = 1200.0f;
 	MinMoveSpeed = 100.0f;
@@ -49,6 +37,10 @@ AGS_EditorModePawn::AGS_EditorModePawn()
 void AGS_EditorModePawn::BeginPlay()
 {
 	Super::BeginPlay();
+	if (SpringArm)
+	{
+		SpringArm->TargetArmLength = 1.0f;
+	}
 }
 
 void AGS_EditorModePawn::Tick(float DeltaTime)
@@ -56,7 +48,7 @@ void AGS_EditorModePawn::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	UpdateFocusInterpolation(DeltaTime);
-	if (bIsFocusInterpolating)
+	if (bIsFocusInterpolating || IsFlyToActive())
 	{
 		MovementInput = FVector::ZeroVector;
 		CurrentForwardSpeed = 0.0f;
@@ -88,27 +80,44 @@ void AGS_EditorModePawn::Tick(float DeltaTime)
 	CurrentUpSpeed = 0.0f;
 }
 
+bool AGS_EditorModePawn::FocusActors(const TArray<AActor*>& Actors, float ScreenRatio, float InterpSpeed, bool bForceTopDownView)
+{
+	FVector TargetPawnLocation = FVector::ZeroVector;
+	FRotator TargetSpringArmRotation = FRotator::ZeroRotator;
+	if (!TryCalculateFocusTarget(Actors, 1.0f / FMath::Clamp(ScreenRatio, 0.1f, 1.0f), bForceTopDownView, TargetPawnLocation, TargetSpringArmRotation))
+	{
+		return false;
+	}
+
+	FocusTargetPawnLocation = TargetPawnLocation;
+	FocusTargetSpringArmRotation = TargetSpringArmRotation;
+	FocusInterpolationSpeed = FMath::Max(InterpSpeed, KINDA_SMALL_NUMBER);
+	StopFlyTo();
+	bIsFocusInterpolating = true;
+	return true;
+}
+
 void AGS_EditorModePawn::MoveForwardBackward(float AxisValue)
 {
-	if (!bIsCanMove || bIsFocusInterpolating) return;
+	if (!bIsCanMove || bIsFocusInterpolating || IsFlyToActive()) return;
 	MovementInput.X = FMath::Clamp(AxisValue, -1.0f, 1.0f);
 }
 
 void AGS_EditorModePawn::MoveRightLeft(float AxisValue)
 {
-	if (!bIsCanMove || bIsFocusInterpolating) return;
+	if (!bIsCanMove || bIsFocusInterpolating || IsFlyToActive()) return;
 	MovementInput.Y = FMath::Clamp(AxisValue, -1.0f, 1.0f);
 }
 
 void AGS_EditorModePawn::MoveUpDown(float AxisValue)
 {
-	if (!bIsCanMove || bIsFocusInterpolating) return;
+	if (!bIsCanMove || bIsFocusInterpolating || IsFlyToActive()) return;
 	MovementInput.Z = FMath::Clamp(AxisValue, -1.0f, 1.0f);
 }
 
 void AGS_EditorModePawn::SetMoveSpeed(float NewMoveSpeed)
 {
-	if (!bIsCanMove || bIsFocusInterpolating) return;
+	if (!bIsCanMove || bIsFocusInterpolating || IsFlyToActive()) return;
 	const float RequestedMinSpeed = FMath::Min(MinMoveSpeed, MaxMoveSpeed);
 	const float RequestedMaxSpeed = FMath::Max(MinMoveSpeed, MaxMoveSpeed);
 	const float SafeMinSpeed = FMath::Max(0.0f, RequestedMinSpeed);
@@ -124,6 +133,7 @@ void AGS_EditorModePawn::SetLocationAndView(const FVector& Location, float Pitch
 	}
 
 	bIsFocusInterpolating = false;
+	StopFlyTo();
 	SetActorLocation(Location);
 	SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
 
@@ -131,12 +141,13 @@ void AGS_EditorModePawn::SetLocationAndView(const FVector& Location, float Pitch
 	SpringArmRotation.Pitch = FMath::Clamp(Pitch, FMath::Min(MinPitchAngle, MaxPitchAngle), FMath::Max(MinPitchAngle, MaxPitchAngle));
 	SpringArmRotation.Yaw = 0.0f;
 	SpringArmRotation.Roll = 0.0f;
+	SpringArm->TargetArmLength = 1.0f;
 	SpringArm->SetRelativeRotation(SpringArmRotation);
 }
 
 void AGS_EditorModePawn::RotateYaw(float AxisValue)
 {
-	if (!bIsCanMove || bIsFocusInterpolating) return;
+	if (!bIsCanMove || bIsFocusInterpolating || IsFlyToActive()) return;
 	if (FMath::IsNearlyZero(AxisValue))
 	{
 		return;
@@ -149,7 +160,7 @@ void AGS_EditorModePawn::RotateYaw(float AxisValue)
 
 void AGS_EditorModePawn::RotatePitch(float AxisValue)
 {
-	if (!bIsCanMove || bIsFocusInterpolating) return;
+	if (!bIsCanMove || bIsFocusInterpolating || IsFlyToActive()) return;
 	if (!SpringArm || FMath::IsNearlyZero(AxisValue))
 	{
 		return;
@@ -175,7 +186,9 @@ void AGS_EditorModePawn::FocusActorsInView(const TArray<AActor*>& Actors, float 
 	}
 
 	bIsFocusInterpolating = false;
+	StopFlyTo();
 	SetActorLocation(TargetPawnLocation);
+	SpringArm->TargetArmLength = 1.0f;
 	SpringArm->SetRelativeRotation(TargetSpringArmRotation);
 }
 
@@ -191,7 +204,35 @@ void AGS_EditorModePawn::FocusActorsInViewSmooth(const TArray<AActor*>& Actors, 
 	FocusTargetPawnLocation = TargetPawnLocation;
 	FocusTargetSpringArmRotation = TargetSpringArmRotation;
 	FocusInterpolationSpeed = FMath::Max(InterpSpeed, KINDA_SMALL_NUMBER);
+	StopFlyTo();
 	bIsFocusInterpolating = true;
+}
+
+float AGS_EditorModePawn::ClampFlyToPitch(float InPitch) const
+{
+	return FMath::Clamp(InPitch, FMath::Min(MinPitchAngle, MaxPitchAngle), FMath::Max(MinPitchAngle, MaxPitchAngle));
+}
+
+float AGS_EditorModePawn::ClampFlyToSpringArmLength(float InSpringArmLength) const
+{
+	return 1.0f;
+}
+
+float AGS_EditorModePawn::GetViewSpringArmLength() const
+{
+	return 1.0f;
+}
+
+void AGS_EditorModePawn::ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength)
+{
+	SetActorLocation(WorldLocation);
+	SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
+
+	if (SpringArm)
+	{
+		SpringArm->TargetArmLength = 1.0f;
+		SpringArm->SetRelativeRotation(FRotator(ClampFlyToPitch(Pitch), 0.0f, 0.0f));
+	}
 }
 
 bool AGS_EditorModePawn::TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, bool bForceTopDownView, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const
@@ -306,6 +347,7 @@ void AGS_EditorModePawn::UpdateFocusInterpolation(float DeltaTime)
 		FocusInterpolationSpeed);
 
 	SetActorLocation(NewLocation);
+	SpringArm->TargetArmLength = 1.0f;
 	SpringArm->SetRelativeRotation(NewSpringArmRotation);
 
 	const bool bLocationReached = NewLocation.Equals(FocusTargetPawnLocation, 1.0f);
@@ -313,6 +355,7 @@ void AGS_EditorModePawn::UpdateFocusInterpolation(float DeltaTime)
 	if (bLocationReached && bRotationReached)
 	{
 		SetActorLocation(FocusTargetPawnLocation);
+		SpringArm->TargetArmLength = 1.0f;
 		SpringArm->SetRelativeRotation(FocusTargetSpringArmRotation);
 		bIsFocusInterpolating = false;
 	}
