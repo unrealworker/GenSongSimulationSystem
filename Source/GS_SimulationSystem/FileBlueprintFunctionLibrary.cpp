@@ -89,6 +89,31 @@ namespace
 
 		return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("MapJson"), CleanFileName);
 	}
+
+	static FString GetSavedMessageListDirectory()
+	{
+		FString ContentDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
+		FPaths::NormalizeDirectoryName(ContentDirectory);
+
+		const FString ProjectRootDirectory = FPaths::GetPath(ContentDirectory);
+		return FPaths::Combine(ProjectRootDirectory, TEXT("Saved"), TEXT("SaveGames"));
+	}
+
+	static FString GetSavedMessageListFilePath(const FString& SlotName)
+	{
+		FString CleanSlotName = FPaths::GetCleanFilename(SlotName);
+		if (CleanSlotName.IsEmpty())
+		{
+			return FString();
+		}
+
+		if (!CleanSlotName.EndsWith(TEXT(".sav"), ESearchCase::IgnoreCase))
+		{
+			CleanSlotName += TEXT(".sav");
+		}
+
+		return FPaths::Combine(GetSavedMessageListDirectory(), CleanSlotName);
+	}
 }
 
 bool UFileBlueprintFunctionLibrary::OpenFileDialog(const FString& DialogTitle, const FString& DefaultPath, const FString& FileTypes, FString& OutFilePath)
@@ -489,12 +514,11 @@ UTexture2D* UFileBlueprintFunctionLibrary::TextureFromSavedImageData(const FGSS_
 
 bool UFileBlueprintFunctionLibrary::SaveSavedMessageList(const FGSS_SavedMessageList& SavedMessageList, const FString& SlotName, int32 UserIndex)
 {
-	if (SlotName.IsEmpty())
+	const FString FilePath = GetSavedMessageListFilePath(SlotName);
+	if (FilePath.IsEmpty())
 	{
 		return false;
 	}
-
-	IFileManager::Get().MakeDirectory(*FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames")), true);
 
 	UGSSavedMessageSaveGame* SaveGameObject = Cast<UGSSavedMessageSaveGame>(UGameplayStatics::CreateSaveGameObject(UGSSavedMessageSaveGame::StaticClass()));
 	if (!SaveGameObject)
@@ -503,19 +527,34 @@ bool UFileBlueprintFunctionLibrary::SaveSavedMessageList(const FGSS_SavedMessage
 	}
 
 	SaveGameObject->SavedMessageList = SavedMessageList;
-	return UGameplayStatics::SaveGameToSlot(SaveGameObject, SlotName, UserIndex);
+
+	TArray<uint8> SaveData;
+	if (!UGameplayStatics::SaveGameToMemory(SaveGameObject, SaveData) || SaveData.IsEmpty())
+	{
+		return false;
+	}
+
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath), true);
+	return FFileHelper::SaveArrayToFile(SaveData, *FilePath);
 }
 
 bool UFileBlueprintFunctionLibrary::LoadSavedMessageList(const FString& SlotName, int32 UserIndex, FGSS_SavedMessageList& OutSavedMessageList)
 {
 	OutSavedMessageList = FGSS_SavedMessageList();
 
-	if (SlotName.IsEmpty() || !UGameplayStatics::DoesSaveGameExist(SlotName, UserIndex))
+	const FString FilePath = GetSavedMessageListFilePath(SlotName);
+	if (FilePath.IsEmpty() || !FPaths::FileExists(FilePath))
 	{
 		return false;
 	}
 
-	USaveGame* LoadedSaveGame = UGameplayStatics::LoadGameFromSlot(SlotName, UserIndex);
+	TArray<uint8> SaveData;
+	if (!FFileHelper::LoadFileToArray(SaveData, *FilePath) || SaveData.IsEmpty())
+	{
+		return false;
+	}
+
+	USaveGame* LoadedSaveGame = UGameplayStatics::LoadGameFromMemory(SaveData);
 	UGSSavedMessageSaveGame* SavedMessageSaveGame = Cast<UGSSavedMessageSaveGame>(LoadedSaveGame);
 	if (!SavedMessageSaveGame)
 	{
@@ -526,14 +565,20 @@ bool UFileBlueprintFunctionLibrary::LoadSavedMessageList(const FString& SlotName
 	return true;
 }
 
-FString UFileBlueprintFunctionLibrary::GetSavedMessageListPath(const FString& SlotName)
+bool UFileBlueprintFunctionLibrary::DestroySaved(const FString& SlotName)
 {
-	if (SlotName.IsEmpty())
+	const FString FilePath = GetSavedMessageListFilePath(SlotName);
+	if (FilePath.IsEmpty() || !FPaths::FileExists(FilePath))
 	{
-		return FString();
+		return false;
 	}
 
-	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames"), FString::Printf(TEXT("%s.sav"), *SlotName));
+	return IFileManager::Get().Delete(*FilePath, true, true);
+}
+
+FString UFileBlueprintFunctionLibrary::GetSavedMessageListPath(const FString& SlotName)
+{
+	return GetSavedMessageListFilePath(SlotName);
 }
 
 TArray<FString> UFileBlueprintFunctionLibrary::GetAllSavedMessageListFiles()
@@ -541,7 +586,7 @@ TArray<FString> UFileBlueprintFunctionLibrary::GetAllSavedMessageListFiles()
 	TArray<FString> SaveFileNames;
 	TArray<FString> SaveFilePaths;
 
-	const FString SaveDirectory = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames"));
+	const FString SaveDirectory = GetSavedMessageListDirectory();
 	if (!IFileManager::Get().DirectoryExists(*SaveDirectory))
 	{
 		return SaveFilePaths;
