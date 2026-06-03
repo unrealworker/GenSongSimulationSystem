@@ -10,7 +10,7 @@ public class GS_SimulationSystem : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "SmartWarehousePlatform", "SlateCore" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "ImageCore", "ImageWrapper" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ImageCore", "ImageWrapper", "Json", "JsonUtilities" });
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

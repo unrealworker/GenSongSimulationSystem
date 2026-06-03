@@ -5,6 +5,10 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/GameUserSettings.h"
+#include "JsonObjectConverter.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "UObject/UnrealType.h"
 #include "../GamePlay/GSS_GameModeBase.h"
 
 
@@ -153,4 +157,79 @@ bool UGSSS_FunctionLibrary::SetFullscreenMode(float ResolutionScale)
 bool UGSSS_FunctionLibrary::SetWindowedFullscreenMode(float ResolutionScale)
 {
     return ApplyWindowSettings(EWindowMode::WindowedFullscreen, 0, 0, ResolutionScale);
+}
+
+bool UGSSS_FunctionLibrary::StructToString(const int32& StructValue, FString& OutString)
+{
+    // CustomThunk node placeholder. Blueprint calls execStructToString.
+    OutString.Reset();
+    return false;
+}
+
+bool UGSSS_FunctionLibrary::StringToStruct(const FString& InString, int32& OutStruct)
+{
+    // CustomThunk node placeholder. Blueprint calls execStringToStruct.
+    return false;
+}
+
+bool UGSSS_FunctionLibrary::StructToStringInternal(const UScriptStruct* StructDefinition, const void* StructValue, FString& OutString)
+{
+    OutString.Reset();
+
+    if (StructDefinition == nullptr || StructValue == nullptr)
+    {
+        return false;
+    }
+
+    return FJsonObjectConverter::UStructToJsonObjectString(StructDefinition, StructValue, OutString, 0, 0, 0, nullptr, false);
+}
+
+bool UGSSS_FunctionLibrary::StringToStructInternal(const FString& InString, const UScriptStruct* StructDefinition, void* OutStruct)
+{
+    if (InString.IsEmpty() || StructDefinition == nullptr || OutStruct == nullptr)
+    {
+        return false;
+    }
+
+    TSharedPtr<FJsonObject> JsonObject;
+    TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(InString);
+    if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || !JsonObject.IsValid())
+    {
+        return false;
+    }
+
+    return FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), StructDefinition, OutStruct, 0, 0);
+}
+
+DEFINE_FUNCTION(UGSSS_FunctionLibrary::execStructToString)
+{
+    Stack.MostRecentProperty = nullptr;
+    Stack.StepCompiledIn<FStructProperty>(nullptr);
+    const void* StructPtr = Stack.MostRecentPropertyAddress;
+    const FStructProperty* StructProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+    P_GET_PROPERTY_REF(FStrProperty, OutString);
+    P_FINISH;
+
+    const bool bSuccess = StructProperty && StructPtr
+        ? StructToStringInternal(StructProperty->Struct, StructPtr, OutString)
+        : false;
+    *(bool*)RESULT_PARAM = bSuccess;
+}
+
+DEFINE_FUNCTION(UGSSS_FunctionLibrary::execStringToStruct)
+{
+    P_GET_PROPERTY(FStrProperty, InString);
+
+    Stack.MostRecentProperty = nullptr;
+    Stack.StepCompiledIn<FStructProperty>(nullptr);
+    void* StructPtr = Stack.MostRecentPropertyAddress;
+    const FStructProperty* StructProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+    P_FINISH;
+
+    const bool bSuccess = StructProperty && StructPtr
+        ? StringToStructInternal(InString, StructProperty->Struct, StructPtr)
+        : false;
+    *(bool*)RESULT_PARAM = bSuccess;
 }

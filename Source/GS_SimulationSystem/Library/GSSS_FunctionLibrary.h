@@ -35,6 +35,31 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "GS|Window")
     static bool SetWindowedFullscreenMode(float ResolutionScale = 100.0f);
+
+	//结构体转FString
+    UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructString", meta = (CustomStructureParam = "StructValue", DisplayName = "Struct To String"))
+    static bool StructToString(const int32& StructValue, FString& OutString);
+    DECLARE_FUNCTION(execStructToString);
+
+	//结构体FString反转为结构体
+    UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructString", meta = (CustomStructureParam = "OutStruct", DisplayName = "String To Struct"))
+    static bool StringToStruct(const FString& InString, UPARAM(ref) int32& OutStruct);
+    DECLARE_FUNCTION(execStringToStruct);
+
+    static bool StructToStringInternal(const UScriptStruct* StructDefinition, const void* StructValue, FString& OutString);
+    static bool StringToStructInternal(const FString& InString, const UScriptStruct* StructDefinition, void* OutStruct);
+
+    template <typename StructType>
+    static bool StructToStringTyped(const StructType& StructValue, FString& OutString)
+    {
+        return StructToStringInternal(StructType::StaticStruct(), &StructValue, OutString);
+    }
+
+    template <typename StructType>
+    static bool StringToStructTyped(const FString& InString, StructType& OutStruct)
+    {
+        return StringToStructInternal(InString, StructType::StaticStruct(), &OutStruct);
+    }
     
 #pragma region EditorActorParamKeys
 
