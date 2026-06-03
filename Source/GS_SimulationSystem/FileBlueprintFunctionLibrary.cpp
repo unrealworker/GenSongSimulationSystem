@@ -114,6 +114,17 @@ namespace
 
 		return FPaths::Combine(GetSavedMessageListDirectory(), CleanSlotName);
 	}
+
+	static FString GetSavedMessageListJsonFilePath(const FString& SlotName)
+	{
+		FString SaveFilePath = GetSavedMessageListFilePath(SlotName);
+		if (SaveFilePath.IsEmpty())
+		{
+			return FString();
+		}
+
+		return FPaths::SetExtension(SaveFilePath, TEXT("json"));
+	}
 }
 
 bool UFileBlueprintFunctionLibrary::OpenFileDialog(const FString& DialogTitle, const FString& DefaultPath, const FString& FileTypes, FString& OutFilePath)
@@ -573,7 +584,17 @@ bool UFileBlueprintFunctionLibrary::DestroySaved(const FString& SlotName)
 		return false;
 	}
 
-	return IFileManager::Get().Delete(*FilePath, true, true);
+	const bool bDeletedSaveFile = IFileManager::Get().Delete(*FilePath, true, true);
+	if (bDeletedSaveFile)
+	{
+		const FString JsonFilePath = GetSavedMessageListJsonFilePath(SlotName);
+		if (!JsonFilePath.IsEmpty() && FPaths::FileExists(JsonFilePath))
+		{
+			IFileManager::Get().Delete(*JsonFilePath, false, true);
+		}
+	}
+
+	return bDeletedSaveFile;
 }
 
 FString UFileBlueprintFunctionLibrary::GetSavedMessageListPath(const FString& SlotName)
