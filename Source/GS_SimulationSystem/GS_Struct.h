@@ -90,7 +90,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SavedAGVMapConfigInfo
 	GENERATED_BODY()
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedAGVMap")
-	FVector WorldLocation;
+	FVector WorldLocation = FVector::ZeroVector;
 	
 };
 

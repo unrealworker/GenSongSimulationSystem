@@ -54,14 +54,20 @@ void AGS_ModePawnBase::FlyTo(const FVector& TargetWorldLocation, float TargetPit
 	bIsFlyToActive = true;
 }
 
-bool AGS_ModePawnBase::FocusActors(const TArray<AActor*>& Actors, float ScreenRatio, float InterpSpeed, bool bForceTopDownView)
+bool AGS_ModePawnBase::FocusActors(const TArray<AActor*>& Actors, float ScreenRatio, float InterpSpeed, bool bForceTopDownView, bool bUseCustomYaw, EGSFocusYawDirection CustomYaw)
 {
 	FBox CombinedBounds(ForceInit);
+	const AActor* FirstValidActor = nullptr;
 	for (const AActor* Actor : Actors)
 	{
 		if (!IsValid(Actor))
 		{
 			continue;
+		}
+
+		if (!FirstValidActor)
+		{
+			FirstValidActor = Actor;
 		}
 
 		const FBox ActorBounds = Actor->GetComponentsBoundingBox(true, true);
@@ -97,7 +103,7 @@ bool AGS_ModePawnBase::FocusActors(const TArray<AActor*>& Actors, float ScreenRa
 
 	const FVector BoundsCenter = CombinedBounds.GetCenter();
 	const float TargetPitch = bForceTopDownView ? -55.0f : GetViewPitch();
-	const float TargetYaw = GetViewYaw();
+	const float TargetYaw = bUseCustomYaw ? GetActorYawByFocusDirection(FirstValidActor, CustomYaw) : GetViewYaw();
 	const FRotator ViewRotation(TargetPitch, TargetYaw, 0.0f);
 	const FVector ViewForward = FRotationMatrix(ViewRotation).GetUnitAxis(EAxis::X);
 	const FVector ViewRight = FRotationMatrix(ViewRotation).GetUnitAxis(EAxis::Y);
@@ -166,6 +172,33 @@ void AGS_ModePawnBase::ApplyViewState(const FVector& WorldLocation, float Pitch,
 		SpringArm->TargetArmLength = SpringArmLength;
 		SpringArm->SetRelativeRotation(FRotator(Pitch, 0.0f, 0.0f));
 	}
+}
+
+float AGS_ModePawnBase::GetActorYawByFocusDirection(const AActor* Actor, EGSFocusYawDirection FocusYawDirection)
+{
+	if (!IsValid(Actor))
+	{
+		return 0.0f;
+	}
+
+	float YawOffset = 0.0f;
+	switch (FocusYawDirection)
+	{
+	case EGSFocusYawDirection::Y:
+		YawOffset = 90.0f;
+		break;
+	case EGSFocusYawDirection::NegativeX:
+		YawOffset = 180.0f;
+		break;
+	case EGSFocusYawDirection::NegativeY:
+		YawOffset = -90.0f;
+		break;
+	case EGSFocusYawDirection::X:
+	default:
+		break;
+	}
+
+	return FMath::UnwindDegrees(Actor->GetActorRotation().Yaw + YawOffset);
 }
 
 void AGS_ModePawnBase::StopFlyTo()

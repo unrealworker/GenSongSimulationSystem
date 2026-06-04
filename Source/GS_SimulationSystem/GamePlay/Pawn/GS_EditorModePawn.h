@@ -15,7 +15,7 @@ public:
 	AGS_EditorModePawn();
 
 	virtual void Tick(float DeltaTime) override;
-	virtual bool FocusActors(const TArray<AActor*>& Actors, float ScreenRatio = 0.5f, float InterpSpeed = 10.0f, bool bForceTopDownView = false) override;
+	virtual bool FocusActors(const TArray<AActor*>& Actors, float ScreenRatio = 0.5f, float InterpSpeed = 10.0f, bool bForceTopDownView = false, bool bUseCustomYaw = false, EGSFocusYawDirection CustomYaw = EGSFocusYawDirection::X) override;
 
 	UFUNCTION(BlueprintCallable, Category = "GS|Editor Mode Pawn|Movement")
 	void MoveForwardBackward(float AxisValue);
@@ -74,7 +74,7 @@ protected:
 	bool bIsCanMove;
 
 private:
-	bool TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, bool bForceTopDownView, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const;
+	bool TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, bool bForceTopDownView, bool bUseCustomYaw, EGSFocusYawDirection CustomYaw, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const;
 	void UpdateFocusInterpolation(float DeltaTime);
 
 	FVector MovementInput;

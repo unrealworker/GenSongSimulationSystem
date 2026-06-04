@@ -11,6 +11,15 @@ class UCameraComponent;
 class USphereComponent;
 class USpringArmComponent;
 
+UENUM(BlueprintType)
+enum class EGSFocusYawDirection : uint8
+{
+	X UMETA(DisplayName = "X"),
+	Y UMETA(DisplayName = "Y"),
+	NegativeX UMETA(DisplayName = "-X"),
+	NegativeY UMETA(DisplayName = "-Y")
+};
+
 UCLASS(Abstract, Blueprintable)
 class GS_SIMULATIONSYSTEM_API AGS_ModePawnBase : public APawn
 {
@@ -24,8 +33,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GS|Mode Pawn|Camera")
 	virtual void FlyTo(const FVector& TargetWorldLocation, float TargetPitch, float TargetYaw, float TargetSpringArmLength, float InterpSpeed = 5.0f);
 
-	UFUNCTION(BlueprintCallable, Category = "GS|Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors"))
-	virtual bool FocusActors(const TArray<AActor*>& Actors, float ScreenRatio = 0.5f, float InterpSpeed = 10.0f, bool bForceTopDownView = false);
+	UFUNCTION(BlueprintCallable, Category = "GS|Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors", AdvancedDisplay = "bUseCustomYaw, CustomYaw"))
+	virtual bool FocusActors(const TArray<AActor*>& Actors, float ScreenRatio = 0.5f, float InterpSpeed = 10.0f, bool bForceTopDownView = false, bool bUseCustomYaw = false, EGSFocusYawDirection CustomYaw = EGSFocusYawDirection::X);
 
 protected:
 	virtual void BeginPlay() override;
@@ -47,6 +56,7 @@ protected:
 	virtual float GetViewYaw() const;
 	virtual float GetViewSpringArmLength() const;
 	virtual void ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength);
+	static float GetActorYawByFocusDirection(const AActor* Actor, EGSFocusYawDirection FocusYawDirection);
 	void StopFlyTo();
 	bool IsFlyToActive() const;
 
