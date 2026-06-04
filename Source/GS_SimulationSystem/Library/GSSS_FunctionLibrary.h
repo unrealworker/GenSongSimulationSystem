@@ -9,6 +9,71 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GSSS_FunctionLibrary.generated.h"
 
+UENUM(BlueprintType)
+enum class EGSS_StructPropertyValueType : uint8
+{
+	Unsupported,
+	Float,
+	Double,
+	Int,
+	Int64,
+	Bool,
+	String,
+	Name,
+	Text,
+	Enum,
+	Vector,
+	Rotator,
+	Transform,
+	LinearColor,
+	Color,
+	Struct,
+	Object,
+	Class
+};
+
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString PropertyName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FText DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FText ToolTip;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	EGSS_StructPropertyValueType ValueType = EGSS_StructPropertyValueType::Unsupported;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString ValueString;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString TypeName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString StructTypeName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	TArray<FString> EnumOptions;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString ClampMin;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString ClampMax;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString UIMin;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString UIMax;
+};
+
 UCLASS()
 class GS_SIMULATIONSYSTEM_API UGSSS_FunctionLibrary : public UBlueprintFunctionLibrary
 {
@@ -46,8 +111,18 @@ public:
     static bool StringToStruct(const FString& InString, UPARAM(ref) int32& OutStruct);
     DECLARE_FUNCTION(execStringToStruct);
 
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructProperty", meta = (CustomStructureParam = "StructValue", DisplayName = "Get Struct Property Infos"))
+	static bool GetStructPropertyInfos(const int32& StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos);
+	DECLARE_FUNCTION(execGetStructPropertyInfos);
+
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructProperty", meta = (CustomStructureParam = "StructValue", DisplayName = "Set Struct Property By String"))
+	static bool SetStructPropertyByString(UPARAM(ref) int32& StructValue, const FString& PropertyName, const FString& NewValueString);
+	DECLARE_FUNCTION(execSetStructPropertyByString);
+
     static bool StructToStringInternal(const UScriptStruct* StructDefinition, const void* StructValue, FString& OutString);
     static bool StringToStructInternal(const FString& InString, const UScriptStruct* StructDefinition, void* OutStruct);
+	static bool GetStructPropertyInfosInternal(const UScriptStruct* StructDefinition, const void* StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos);
+	static bool SetStructPropertyByStringInternal(const UScriptStruct* StructDefinition, void* StructValue, const FString& PropertyName, const FString& NewValueString);
 
     template <typename StructType>
     static bool StructToStringTyped(const StructType& StructValue, FString& OutString)
