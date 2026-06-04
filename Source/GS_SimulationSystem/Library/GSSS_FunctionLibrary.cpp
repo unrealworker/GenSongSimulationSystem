@@ -199,6 +199,66 @@ namespace
         return EGSS_StructPropertyValueType::Unsupported;
     }
 
+    static void FillStructPropertyValueItem(const FProperty* Property, const void* ValuePtr, FGSS_StructPropertyValueItem& OutItem)
+    {
+        OutItem = FGSS_StructPropertyValueItem();
+
+        if (Property == nullptr)
+        {
+            return;
+        }
+
+        OutItem.TypeName = Property->GetCPPType();
+        OutItem.ValueType = GetStructPropertyValueType(Property, OutItem.StructTypeName, OutItem.EnumOptions);
+
+        if (ValuePtr)
+        {
+            Property->ExportTextItem_Direct(OutItem.ValueString, ValuePtr, nullptr, nullptr, PPF_None);
+        }
+    }
+
+    static void FillArrayValueItems(const FArrayProperty* ArrayProperty, const void* ArrayPtr, TArray<FGSS_StructPropertyValueItem>& OutItems)
+    {
+        OutItems.Reset();
+
+        if (ArrayProperty == nullptr || ArrayProperty->Inner == nullptr || ArrayPtr == nullptr)
+        {
+            return;
+        }
+
+        FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayPtr);
+        for (int32 Index = 0; Index < ArrayHelper.Num(); ++Index)
+        {
+            FGSS_StructPropertyValueItem Item;
+            FillStructPropertyValueItem(ArrayProperty->Inner, ArrayHelper.GetRawPtr(Index), Item);
+            OutItems.Add(Item);
+        }
+    }
+
+    static void FillMapValueItems(const FMapProperty* MapProperty, const void* MapPtr, TArray<FGSS_StructPropertyMapValueItem>& OutItems)
+    {
+        OutItems.Reset();
+
+        if (MapProperty == nullptr || MapProperty->KeyProp == nullptr || MapProperty->ValueProp == nullptr || MapPtr == nullptr)
+        {
+            return;
+        }
+
+        FScriptMapHelper MapHelper(MapProperty, MapPtr);
+        for (int32 Index = 0; Index < MapHelper.GetMaxIndex(); ++Index)
+        {
+            if (!MapHelper.IsValidIndex(Index))
+            {
+                continue;
+            }
+
+            FGSS_StructPropertyMapValueItem Item;
+            FillStructPropertyValueItem(MapProperty->KeyProp, MapHelper.GetKeyPtr(Index), Item.Key);
+            FillStructPropertyValueItem(MapProperty->ValueProp, MapHelper.GetValuePtr(Index), Item.Value);
+            OutItems.Add(Item);
+        }
+    }
+
     static void ReadPropertyNameMap(const UScriptStruct* StructDefinition, const void* StructValue, TMap<FString, FString>& OutPropertyNameMap)
     {
         OutPropertyNameMap.Reset();
@@ -245,6 +305,143 @@ namespace
                 OutPropertyNameMap.Add(Key, Value);
             }
         }
+    }
+
+    static bool IsEscapedQuote(const FString& Text, int32 QuoteIndex)
+    {
+        int32 BackslashCount = 0;
+        for (int32 Index = QuoteIndex - 1; Index >= 0 && Text[Index] == TEXT('\\'); --Index)
+        {
+            ++BackslashCount;
+        }
+
+        return BackslashCount % 2 != 0;
+    }
+
+    static FString UnquotePropertyName(const FString& PropertyName)
+    {
+        FString Result = PropertyName;
+        Result.TrimStartAndEndInline();
+
+        if (Result.Len() >= 2 && Result[0] == TEXT('"') && Result[Result.Len() - 1] == TEXT('"'))
+        {
+            Result = Result.Mid(1, Result.Len() - 2);
+        }
+
+        return Result;
+    }
+
+    static bool SplitStructValueString(const FString& InValueString, TArray<TPair<FString, FString>>& OutPropertyValues)
+    {
+        OutPropertyValues.Reset();
+
+        FString Content = InValueString;
+        Content.TrimStartAndEndInline();
+        if (Content.Len() < 2 || Content[0] != TEXT('(') || Content[Content.Len() - 1] != TEXT(')'))
+        {
+            return false;
+        }
+
+        Content = Content.Mid(1, Content.Len() - 2);
+        int32 SegmentStart = 0;
+        int32 AssignmentIndex = INDEX_NONE;
+        int32 NestingDepth = 0;
+        bool bInQuotedString = false;
+
+        auto AddSegment = [&](int32 SegmentEnd) -> bool
+        {
+            if (AssignmentIndex == INDEX_NONE)
+            {
+                return false;
+            }
+
+            FString PropertyName = Content.Mid(SegmentStart, AssignmentIndex - SegmentStart);
+            FString PropertyValue = Content.Mid(AssignmentIndex + 1, SegmentEnd - AssignmentIndex - 1);
+            PropertyName = UnquotePropertyName(PropertyName);
+            PropertyValue.TrimStartAndEndInline();
+
+            if (PropertyName.IsEmpty())
+            {
+                return false;
+            }
+
+            OutPropertyValues.Add(TPair<FString, FString>(PropertyName, PropertyValue));
+            return true;
+        };
+
+        for (int32 Index = 0; Index < Content.Len(); ++Index)
+        {
+            const TCHAR Character = Content[Index];
+            if (Character == TEXT('"') && !IsEscapedQuote(Content, Index))
+            {
+                bInQuotedString = !bInQuotedString;
+                continue;
+            }
+
+            if (bInQuotedString)
+            {
+                continue;
+            }
+
+            if (Character == TEXT('(') || Character == TEXT('[') || Character == TEXT('{'))
+            {
+                ++NestingDepth;
+                continue;
+            }
+
+            if (Character == TEXT(')') || Character == TEXT(']') || Character == TEXT('}'))
+            {
+                --NestingDepth;
+                if (NestingDepth < 0)
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            if (Character == TEXT('=') && NestingDepth == 0 && AssignmentIndex == INDEX_NONE)
+            {
+                AssignmentIndex = Index;
+                continue;
+            }
+
+            if (Character == TEXT(',') && NestingDepth == 0)
+            {
+                if (!AddSegment(Index))
+                {
+                    return false;
+                }
+
+                SegmentStart = Index + 1;
+                AssignmentIndex = INDEX_NONE;
+            }
+        }
+
+        return AddSegment(Content.Len());
+    }
+
+    static FProperty* FindStructPropertyByImportName(const UScriptStruct* StructDefinition, const FString& PropertyName)
+    {
+        if (StructDefinition == nullptr || PropertyName.IsEmpty())
+        {
+            return nullptr;
+        }
+
+        if (FProperty* Property = StructDefinition->FindPropertyByName(FName(*PropertyName)))
+        {
+            return Property;
+        }
+
+        for (TFieldIterator<FProperty> PropertyIt(StructDefinition, EFieldIterationFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+        {
+            FProperty* Property = *PropertyIt;
+            if (Property && (Property->GetAuthoredName() == PropertyName || Property->GetName() == PropertyName))
+            {
+                return Property;
+            }
+        }
+
+        return nullptr;
     }
 
 }
@@ -352,6 +549,12 @@ bool UGSSS_FunctionLibrary::StringToStruct(const FString& InString, int32& OutSt
     return false;
 }
 
+bool UGSSS_FunctionLibrary::StructValueStringToStruct(const FString& InValueString, int32& OutStruct)
+{
+    // CustomThunk node placeholder. Blueprint calls execStructValueStringToStruct.
+    return false;
+}
+
 bool UGSSS_FunctionLibrary::GetStructPropertyInfos(const int32& StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos)
 {
     // CustomThunk node placeholder. Blueprint calls execGetStructPropertyInfos.
@@ -394,6 +597,45 @@ bool UGSSS_FunctionLibrary::StringToStructInternal(const FString& InString, cons
     return FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), StructDefinition, OutStruct, 0, 0);
 }
 
+bool UGSSS_FunctionLibrary::StructValueStringToStructInternal(const FString& InValueString, const UScriptStruct* StructDefinition, void* OutStruct)
+{
+    if (InValueString.IsEmpty() || StructDefinition == nullptr || OutStruct == nullptr)
+    {
+        return false;
+    }
+
+    TArray<TPair<FString, FString>> PropertyValues;
+    if (!SplitStructValueString(InValueString, PropertyValues) || PropertyValues.IsEmpty())
+    {
+        return false;
+    }
+
+    bool bSuccess = true;
+    for (const TPair<FString, FString>& PropertyValue : PropertyValues)
+    {
+        FProperty* Property = FindStructPropertyByImportName(StructDefinition, PropertyValue.Key);
+        if (Property == nullptr || Property->HasAnyPropertyFlags(CPF_Transient))
+        {
+            bSuccess = false;
+            continue;
+        }
+
+        void* ValuePtr = Property->ContainerPtrToValuePtr<void>(OutStruct);
+        if (ValuePtr == nullptr)
+        {
+            bSuccess = false;
+            continue;
+        }
+
+        if (Property->ImportText_Direct(*PropertyValue.Value, ValuePtr, nullptr, PPF_None) == nullptr)
+        {
+            bSuccess = false;
+        }
+    }
+
+    return bSuccess;
+}
+
 bool UGSSS_FunctionLibrary::GetStructPropertyInfosInternal(const UScriptStruct* StructDefinition, const void* StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos)
 {
     OutPropertyInfos.Reset();
@@ -431,6 +673,14 @@ bool UGSSS_FunctionLibrary::GetStructPropertyInfosInternal(const UScriptStruct* 
         if (ValuePtr)
         {
             Property->ExportTextItem_Direct(PropertyInfo.ValueString, ValuePtr, nullptr, nullptr, PPF_None);
+            if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+            {
+                FillArrayValueItems(ArrayProperty, ValuePtr, PropertyInfo.ArrayValueItems);
+            }
+            else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+            {
+                FillMapValueItems(MapProperty, ValuePtr, PropertyInfo.MapValueItems);
+            }
         }
 
         OutPropertyInfos.Add(PropertyInfo);
@@ -509,6 +759,23 @@ DEFINE_FUNCTION(UGSSS_FunctionLibrary::execStringToStruct)
 
     const bool bSuccess = StructProperty && StructPtr
         ? StringToStructInternal(InString, StructProperty->Struct, StructPtr)
+        : false;
+    *(bool*)RESULT_PARAM = bSuccess;
+}
+
+DEFINE_FUNCTION(UGSSS_FunctionLibrary::execStructValueStringToStruct)
+{
+    P_GET_PROPERTY(FStrProperty, InValueString);
+
+    Stack.MostRecentProperty = nullptr;
+    Stack.StepCompiledIn<FStructProperty>(nullptr);
+    void* StructPtr = Stack.MostRecentPropertyAddress;
+    const FStructProperty* StructProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+    P_FINISH;
+
+    const bool bSuccess = StructProperty && StructPtr
+        ? StructValueStringToStructInternal(InValueString, StructProperty->Struct, StructPtr)
         : false;
     *(bool*)RESULT_PARAM = bSuccess;
 }

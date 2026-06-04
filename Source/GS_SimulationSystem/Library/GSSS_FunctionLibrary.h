@@ -36,6 +36,39 @@ enum class EGSS_StructPropertyValueType : uint8
 };
 
 USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyValueItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString ValueString;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	EGSS_StructPropertyValueType ValueType = EGSS_StructPropertyValueType::Unsupported;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString TypeName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FString StructTypeName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	TArray<FString> EnumOptions;
+};
+
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyMapValueItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FGSS_StructPropertyValueItem Key;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	FGSS_StructPropertyValueItem Value;
+};
+
+USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyInfo
 {
 	GENERATED_BODY()
@@ -63,6 +96,12 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
 	TArray<FString> EnumOptions;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	TArray<FGSS_StructPropertyValueItem> ArrayValueItems;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	TArray<FGSS_StructPropertyMapValueItem> MapValueItems;
 };
 
 UCLASS()
@@ -102,6 +141,10 @@ public:
     static bool StringToStruct(const FString& InString, UPARAM(ref) int32& OutStruct);
     DECLARE_FUNCTION(execStringToStruct);
 
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructString", meta = (CustomStructureParam = "OutStruct", DisplayName = "Struct Value String To Struct"))
+	static bool StructValueStringToStruct(const FString& InValueString, UPARAM(ref) int32& OutStruct);
+	DECLARE_FUNCTION(execStructValueStringToStruct);
+
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructProperty", meta = (CustomStructureParam = "StructValue", DisplayName = "Get Struct Property Infos"))
 	static bool GetStructPropertyInfos(const int32& StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos);
 	DECLARE_FUNCTION(execGetStructPropertyInfos);
@@ -112,6 +155,7 @@ public:
 
     static bool StructToStringInternal(const UScriptStruct* StructDefinition, const void* StructValue, FString& OutString);
     static bool StringToStructInternal(const FString& InString, const UScriptStruct* StructDefinition, void* OutStruct);
+	static bool StructValueStringToStructInternal(const FString& InValueString, const UScriptStruct* StructDefinition, void* OutStruct);
 	static bool GetStructPropertyInfosInternal(const UScriptStruct* StructDefinition, const void* StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos);
 	static bool ApplyStructPropertyInfosToStructInternal(const TArray<FGSS_StructPropertyInfo>& PropertyInfos, const UScriptStruct* StructDefinition, void* OutStruct);
 
