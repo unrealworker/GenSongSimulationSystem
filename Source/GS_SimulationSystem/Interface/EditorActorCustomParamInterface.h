@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "../Library/GSSS_FunctionLibrary.h"
 #include "UObject/Interface.h"
 #include "EditorActorCustomParamInterface.generated.h"
 
@@ -23,5 +24,11 @@ public:
 	TMap<FString, FString> GetEditorActorCustomParam();
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorCustomParam")
+	TArray<FGSS_StructPropertyInfo> GetEditorActorUIParam();
+	virtual TArray<FGSS_StructPropertyInfo> GetEditorActorUIParam_Implementation() { return TArray<FGSS_StructPropertyInfo>(); }
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorCustomParam")
 	void UpdateEditorActorParam(UEditorActorParamComponent* EditorActorParamComponent);
+	
+	
 };

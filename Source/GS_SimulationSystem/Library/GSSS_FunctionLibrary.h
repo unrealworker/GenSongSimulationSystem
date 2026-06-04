@@ -29,7 +29,10 @@ enum class EGSS_StructPropertyValueType : uint8
 	Color,
 	Struct,
 	Object,
-	Class
+	Class,
+	Array,
+	Map,
+	Set
 };
 
 USTRUCT(BlueprintType)
@@ -41,10 +44,10 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyInfo
 	FString PropertyName;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
-	FText DisplayName;
+	FString InternalPropertyName;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
-	FText ToolTip;
+	FText DisplayName;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
 	EGSS_StructPropertyValueType ValueType = EGSS_StructPropertyValueType::Unsupported;
@@ -60,18 +63,6 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
 	TArray<FString> EnumOptions;
-
-	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
-	FString ClampMin;
-
-	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
-	FString ClampMax;
-
-	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
-	FString UIMin;
-
-	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
-	FString UIMax;
 };
 
 UCLASS()
@@ -115,14 +106,14 @@ public:
 	static bool GetStructPropertyInfos(const int32& StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos);
 	DECLARE_FUNCTION(execGetStructPropertyInfos);
 
-	UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructProperty", meta = (CustomStructureParam = "StructValue", DisplayName = "Set Struct Property By String"))
-	static bool SetStructPropertyByString(UPARAM(ref) int32& StructValue, const FString& PropertyName, const FString& NewValueString);
-	DECLARE_FUNCTION(execSetStructPropertyByString);
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructProperty", meta = (CustomStructureParam = "OutStruct", DisplayName = "Apply Struct Property Infos To Struct"))
+	static bool ApplyStructPropertyInfosToStruct(const TArray<FGSS_StructPropertyInfo>& PropertyInfos, UPARAM(ref) int32& OutStruct);
+	DECLARE_FUNCTION(execApplyStructPropertyInfosToStruct);
 
     static bool StructToStringInternal(const UScriptStruct* StructDefinition, const void* StructValue, FString& OutString);
     static bool StringToStructInternal(const FString& InString, const UScriptStruct* StructDefinition, void* OutStruct);
 	static bool GetStructPropertyInfosInternal(const UScriptStruct* StructDefinition, const void* StructValue, TArray<FGSS_StructPropertyInfo>& OutPropertyInfos);
-	static bool SetStructPropertyByStringInternal(const UScriptStruct* StructDefinition, void* StructValue, const FString& PropertyName, const FString& NewValueString);
+	static bool ApplyStructPropertyInfosToStructInternal(const TArray<FGSS_StructPropertyInfo>& PropertyInfos, const UScriptStruct* StructDefinition, void* OutStruct);
 
     template <typename StructType>
     static bool StructToStringTyped(const StructType& StructValue, FString& OutString)

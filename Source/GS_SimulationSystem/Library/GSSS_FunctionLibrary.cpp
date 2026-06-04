@@ -78,6 +78,21 @@ namespace
             return EGSS_StructPropertyValueType::Unsupported;
         }
 
+        if (CastField<FArrayProperty>(Property))
+        {
+            return EGSS_StructPropertyValueType::Array;
+        }
+
+        if (CastField<FMapProperty>(Property))
+        {
+            return EGSS_StructPropertyValueType::Map;
+        }
+
+        if (CastField<FSetProperty>(Property))
+        {
+            return EGSS_StructPropertyValueType::Set;
+        }
+
         if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
         {
             if (const UEnum* Enum = EnumProperty->GetEnum())
@@ -182,6 +197,54 @@ namespace
         }
 
         return EGSS_StructPropertyValueType::Unsupported;
+    }
+
+    static void ReadPropertyNameMap(const UScriptStruct* StructDefinition, const void* StructValue, TMap<FString, FString>& OutPropertyNameMap)
+    {
+        OutPropertyNameMap.Reset();
+
+        if (StructDefinition == nullptr || StructValue == nullptr)
+        {
+            return;
+        }
+
+        const FMapProperty* MapProperty = nullptr;
+        for (TFieldIterator<FProperty> PropertyIt(StructDefinition, EFieldIterationFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+        {
+            const FProperty* Property = *PropertyIt;
+            if (Property && Property->GetAuthoredName() == TEXT("PropertyNameMap"))
+            {
+                MapProperty = CastField<FMapProperty>(Property);
+                break;
+            }
+        }
+
+        if (MapProperty == nullptr ||
+            CastField<FStrProperty>(MapProperty->KeyProp) == nullptr ||
+            CastField<FStrProperty>(MapProperty->ValueProp) == nullptr)
+        {
+            return;
+        }
+
+        const void* MapPtr = MapProperty->ContainerPtrToValuePtr<void>(StructValue);
+        FScriptMapHelper MapHelper(MapProperty, MapPtr);
+        const FStrProperty* KeyProperty = CastFieldChecked<FStrProperty>(MapProperty->KeyProp);
+        const FStrProperty* ValueProperty = CastFieldChecked<FStrProperty>(MapProperty->ValueProp);
+
+        for (int32 Index = 0; Index < MapHelper.GetMaxIndex(); ++Index)
+        {
+            if (!MapHelper.IsValidIndex(Index))
+            {
+                continue;
+            }
+
+            const FString Key = KeyProperty->GetPropertyValue(MapHelper.GetKeyPtr(Index));
+            const FString Value = ValueProperty->GetPropertyValue(MapHelper.GetValuePtr(Index));
+            if (!Key.IsEmpty())
+            {
+                OutPropertyNameMap.Add(Key, Value);
+            }
+        }
     }
 
 }
@@ -296,9 +359,9 @@ bool UGSSS_FunctionLibrary::GetStructPropertyInfos(const int32& StructValue, TAr
     return false;
 }
 
-bool UGSSS_FunctionLibrary::SetStructPropertyByString(int32& StructValue, const FString& PropertyName, const FString& NewValueString)
+bool UGSSS_FunctionLibrary::ApplyStructPropertyInfosToStruct(const TArray<FGSS_StructPropertyInfo>& PropertyInfos, int32& OutStruct)
 {
-    // CustomThunk node placeholder. Blueprint calls execSetStructPropertyByString.
+    // CustomThunk node placeholder. Blueprint calls execApplyStructPropertyInfosToStruct.
     return false;
 }
 
@@ -340,6 +403,9 @@ bool UGSSS_FunctionLibrary::GetStructPropertyInfosInternal(const UScriptStruct* 
         return false;
     }
 
+    TMap<FString, FString> PropertyNameMap;
+    ReadPropertyNameMap(StructDefinition, StructValue, PropertyNameMap);
+
     for (TFieldIterator<FProperty> PropertyIt(StructDefinition, EFieldIterationFlags::IncludeSuper); PropertyIt; ++PropertyIt)
     {
         const FProperty* Property = *PropertyIt;
@@ -349,9 +415,15 @@ bool UGSSS_FunctionLibrary::GetStructPropertyInfosInternal(const UScriptStruct* 
         }
 
         FGSS_StructPropertyInfo PropertyInfo;
-        PropertyInfo.PropertyName = Property->GetName();
-        PropertyInfo.DisplayName = FText::FromString(PropertyInfo.PropertyName);
-        PropertyInfo.ToolTip = FText::GetEmpty();
+        PropertyInfo.PropertyName = Property->GetAuthoredName();
+        PropertyInfo.InternalPropertyName = Property->GetName();
+        if (PropertyInfo.PropertyName == TEXT("PropertyNameMap"))
+        {
+            continue;
+        }
+
+        const FString* MappedDisplayName = PropertyNameMap.Find(PropertyInfo.PropertyName);
+        PropertyInfo.DisplayName = FText::FromString(MappedDisplayName && !MappedDisplayName->IsEmpty() ? *MappedDisplayName : PropertyInfo.PropertyName);
         PropertyInfo.TypeName = Property->GetCPPType();
         PropertyInfo.ValueType = GetStructPropertyValueType(Property, PropertyInfo.StructTypeName, PropertyInfo.EnumOptions);
 
@@ -367,26 +439,45 @@ bool UGSSS_FunctionLibrary::GetStructPropertyInfosInternal(const UScriptStruct* 
     return true;
 }
 
-bool UGSSS_FunctionLibrary::SetStructPropertyByStringInternal(const UScriptStruct* StructDefinition, void* StructValue, const FString& PropertyName, const FString& NewValueString)
+bool UGSSS_FunctionLibrary::ApplyStructPropertyInfosToStructInternal(const TArray<FGSS_StructPropertyInfo>& PropertyInfos, const UScriptStruct* StructDefinition, void* OutStruct)
 {
-    if (StructDefinition == nullptr || StructValue == nullptr || PropertyName.IsEmpty())
+    if (StructDefinition == nullptr || OutStruct == nullptr)
     {
         return false;
     }
 
-    FProperty* Property = StructDefinition->FindPropertyByName(FName(*PropertyName));
-    if (Property == nullptr || Property->HasAnyPropertyFlags(CPF_Transient))
+    bool bSuccess = true;
+    for (const FGSS_StructPropertyInfo& PropertyInfo : PropertyInfos)
     {
-        return false;
+        if (PropertyInfo.PropertyName.IsEmpty() ||
+            PropertyInfo.PropertyName == TEXT("PropertyNameMap") ||
+            PropertyInfo.ValueType == EGSS_StructPropertyValueType::Unsupported)
+        {
+            continue;
+        }
+
+        const FString LookupPropertyName = PropertyInfo.InternalPropertyName.IsEmpty() ? PropertyInfo.PropertyName : PropertyInfo.InternalPropertyName;
+        FProperty* Property = StructDefinition->FindPropertyByName(FName(*LookupPropertyName));
+        if (Property == nullptr || Property->HasAnyPropertyFlags(CPF_Transient))
+        {
+            bSuccess = false;
+            continue;
+        }
+
+        void* ValuePtr = Property->ContainerPtrToValuePtr<void>(OutStruct);
+        if (ValuePtr == nullptr)
+        {
+            bSuccess = false;
+            continue;
+        }
+
+        if (Property->ImportText_Direct(*PropertyInfo.ValueString, ValuePtr, nullptr, PPF_None) == nullptr)
+        {
+            bSuccess = false;
+        }
     }
 
-    void* ValuePtr = Property->ContainerPtrToValuePtr<void>(StructValue);
-    if (ValuePtr == nullptr)
-    {
-        return false;
-    }
-
-    return Property->ImportText_Direct(*NewValueString, ValuePtr, nullptr, PPF_None) != nullptr;
+    return bSuccess;
 }
 
 DEFINE_FUNCTION(UGSSS_FunctionLibrary::execStructToString)
@@ -438,19 +529,19 @@ DEFINE_FUNCTION(UGSSS_FunctionLibrary::execGetStructPropertyInfos)
     *(bool*)RESULT_PARAM = bSuccess;
 }
 
-DEFINE_FUNCTION(UGSSS_FunctionLibrary::execSetStructPropertyByString)
+DEFINE_FUNCTION(UGSSS_FunctionLibrary::execApplyStructPropertyInfosToStruct)
 {
+    P_GET_TARRAY_REF(FGSS_StructPropertyInfo, PropertyInfos);
+
     Stack.MostRecentProperty = nullptr;
     Stack.StepCompiledIn<FStructProperty>(nullptr);
     void* StructPtr = Stack.MostRecentPropertyAddress;
     const FStructProperty* StructProperty = CastField<FStructProperty>(Stack.MostRecentProperty);
 
-    P_GET_PROPERTY(FStrProperty, PropertyName);
-    P_GET_PROPERTY(FStrProperty, NewValueString);
     P_FINISH;
 
     const bool bSuccess = StructProperty && StructPtr
-        ? SetStructPropertyByStringInternal(StructProperty->Struct, StructPtr, PropertyName, NewValueString)
+        ? ApplyStructPropertyInfosToStructInternal(PropertyInfos, StructProperty->Struct, StructPtr)
         : false;
     *(bool*)RESULT_PARAM = bSuccess;
 }
