@@ -19,7 +19,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_ConveyorEditorParamInfo : public FGSS_Editor
 	GENERATED_BODY()
 	//Group-第一个分组
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
-	FName GroupTitleName = "基础参数";
+	FName GroupTitleName = "DefaultGroupName";
 	//类型唯一ID,用于查找配置类型
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	float Length = 300.;
@@ -29,4 +29,9 @@ struct GS_SIMULATIONSYSTEM_API FGSS_ConveyorEditorParamInfo : public FGSS_Editor
 	float Height = 87.;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	int32 Number = 1;
+	//Group-第二个分组
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleName1 = "DefaultGroupName";
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	TArray<int32> CodeList;
 };

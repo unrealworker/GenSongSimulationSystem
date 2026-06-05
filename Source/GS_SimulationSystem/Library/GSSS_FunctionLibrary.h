@@ -40,7 +40,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyValueItem
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	UPROPERTY(BlueprintReadWrite, Category = "GS|StructProperty")
 	FString ValueString;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
@@ -61,7 +61,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyMapValueItem
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
+	UPROPERTY(BlueprintReadWrite, Category = "GS|StructProperty")
 	FGSS_StructPropertyValueItem Key;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GS|StructProperty")
@@ -152,6 +152,12 @@ public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "GS|StructProperty", meta = (CustomStructureParam = "OutStruct", DisplayName = "Apply Struct Property Infos To Struct"))
 	static bool ApplyStructPropertyInfosToStruct(const TArray<FGSS_StructPropertyInfo>& PropertyInfos, UPARAM(ref) int32& OutStruct);
 	DECLARE_FUNCTION(execApplyStructPropertyInfosToStruct);
+
+	UFUNCTION(BlueprintPure, Category = "GS|StructProperty", DisplayName = "Array Value Items To Value String")
+	static FString ArrayValueItemsToValueString(const TArray<FGSS_StructPropertyValueItem>& ArrayValueItems);
+
+	UFUNCTION(BlueprintPure, Category = "GS|StructProperty", DisplayName = "Map Value Items To Value String")
+	static FString MapValueItemsToValueString(const TArray<FGSS_StructPropertyMapValueItem>& MapValueItems);
 
     static bool StructToStringInternal(const UScriptStruct* StructDefinition, const void* StructValue, FString& OutString);
     static bool StringToStructInternal(const FString& InString, const UScriptStruct* StructDefinition, void* OutStruct);

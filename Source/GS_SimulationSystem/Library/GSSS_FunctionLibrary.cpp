@@ -444,6 +444,34 @@ namespace
         return nullptr;
     }
 
+    static bool IsQuotedText(const FString& Text)
+    {
+        return Text.Len() >= 2 && Text[0] == TEXT('"') && Text[Text.Len() - 1] == TEXT('"');
+    }
+
+    static FString MakeDelimitedValueString(const FGSS_StructPropertyValueItem& Item)
+    {
+        FString Value = Item.ValueString;
+        Value.TrimStartAndEndInline();
+
+        if (Item.ValueType == EGSS_StructPropertyValueType::String ||
+            Item.ValueType == EGSS_StructPropertyValueType::Name ||
+            Item.ValueType == EGSS_StructPropertyValueType::Text)
+        {
+            if (IsQuotedText(Value) ||
+                Value.StartsWith(TEXT("NSLOCTEXT(")) ||
+                Value.StartsWith(TEXT("LOCTEXT(")) ||
+                Value.StartsWith(TEXT("INVTEXT(")))
+            {
+                return Value;
+            }
+
+            return FString::Printf(TEXT("\"%s\""), *Value.ReplaceCharWithEscapedChar());
+        }
+
+        return Value;
+    }
+
 }
 
 FString UGSSS_FunctionLibrary::Translate(const FString& ChineseText)
@@ -566,6 +594,52 @@ bool UGSSS_FunctionLibrary::ApplyStructPropertyInfosToStruct(const TArray<FGSS_S
 {
     // CustomThunk node placeholder. Blueprint calls execApplyStructPropertyInfosToStruct.
     return false;
+}
+
+FString UGSSS_FunctionLibrary::ArrayValueItemsToValueString(const TArray<FGSS_StructPropertyValueItem>& ArrayValueItems)
+{
+    if (ArrayValueItems.IsEmpty())
+    {
+        return FString();
+    }
+
+    FString ValueString = TEXT("(");
+    for (int32 Index = 0; Index < ArrayValueItems.Num(); ++Index)
+    {
+        if (Index > 0)
+        {
+            ValueString += TEXT(",");
+        }
+
+        ValueString += MakeDelimitedValueString(ArrayValueItems[Index]);
+    }
+    ValueString += TEXT(")");
+    return ValueString;
+}
+
+FString UGSSS_FunctionLibrary::MapValueItemsToValueString(const TArray<FGSS_StructPropertyMapValueItem>& MapValueItems)
+{
+    if (MapValueItems.IsEmpty())
+    {
+        return TEXT("()");
+    }
+
+    FString ValueString = TEXT("(");
+    for (int32 Index = 0; Index < MapValueItems.Num(); ++Index)
+    {
+        if (Index > 0)
+        {
+            ValueString += TEXT(",");
+        }
+
+        ValueString += TEXT("(");
+        ValueString += MakeDelimitedValueString(MapValueItems[Index].Key);
+        ValueString += TEXT(", ");
+        ValueString += MakeDelimitedValueString(MapValueItems[Index].Value);
+        ValueString += TEXT(")");
+    }
+    ValueString += TEXT(")");
+    return ValueString;
 }
 
 bool UGSSS_FunctionLibrary::StructToStringInternal(const UScriptStruct* StructDefinition, const void* StructValue, FString& OutString)
@@ -721,7 +795,17 @@ bool UGSSS_FunctionLibrary::ApplyStructPropertyInfosToStructInternal(const TArra
             continue;
         }
 
-        if (Property->ImportText_Direct(*PropertyInfo.ValueString, ValuePtr, nullptr, PPF_None) == nullptr)
+        FString ValueString = PropertyInfo.ValueString;
+        if (PropertyInfo.ValueType == EGSS_StructPropertyValueType::Array)
+        {
+            ValueString = ArrayValueItemsToValueString(PropertyInfo.ArrayValueItems);
+        }
+        else if (PropertyInfo.ValueType == EGSS_StructPropertyValueType::Map)
+        {
+            ValueString = MapValueItemsToValueString(PropertyInfo.MapValueItems);
+        }
+
+        if (Property->ImportText_Direct(*ValueString, ValuePtr, nullptr, PPF_None) == nullptr)
         {
             bSuccess = false;
         }
