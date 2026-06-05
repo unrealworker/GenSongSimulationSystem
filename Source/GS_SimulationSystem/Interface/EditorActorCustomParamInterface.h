@@ -23,12 +23,14 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorCustomParam")
 	TMap<FString, FString> GetEditorActorCustomParam();
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorCustomParam")
-	TArray<FGSS_StructPropertyInfo> GetEditorActorUIParam();
-	virtual TArray<FGSS_StructPropertyInfo> GetEditorActorUIParam_Implementation() { return TArray<FGSS_StructPropertyInfo>(); }
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorUIEditorParam")
+	TArray<FGSS_StructPropertyInfo> GetEditorActorUIEditorParam();
+	virtual TArray<FGSS_StructPropertyInfo> GetEditorActorUIEditorParam_Implementation() { return TArray<FGSS_StructPropertyInfo>(); }
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorCustomParam")
 	void UpdateEditorActorParam(UEditorActorParamComponent* EditorActorParamComponent);
-	
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorUIEditorParam")
+	void UpdateEditorActorUIEditorParam(const TArray<FGSS_StructPropertyInfo>& Param);
 	
 };
