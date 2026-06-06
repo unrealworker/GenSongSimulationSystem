@@ -14,4 +14,5 @@ namespace GSS_EditorActorParamKeys
 	inline constexpr TCHAR GSS_NULLAgvMeshCode[] = TEXT("NULL_AGV_CODE");
 	inline constexpr TCHAR GSS_NULLAgvRow[] = TEXT("DefaultAGV");
 	inline constexpr TCHAR GSS_GroupTag[] = TEXT("GroupTag");
+	inline constexpr TCHAR GSS_EditorParamStruct[] = TEXT("EditorParamStruct");
 }

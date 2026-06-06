@@ -195,5 +195,7 @@ public:
 	static FString GetParamKey_NULL_AGVRow() { return GSS_EditorActorParamKeys::GSS_NULLAgvRow; }
 	UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
 	static FString GetParamKey_GroupTag() { return GSS_EditorActorParamKeys::GSS_GroupTag; }
+	UFUNCTION(BlueprintPure, Category = "GS|EditorActorParamKeys")
+	static FString GetParamKey_EditorParamStruct() { return GSS_EditorActorParamKeys::GSS_EditorParamStruct; }
 #pragma endregion
 };
