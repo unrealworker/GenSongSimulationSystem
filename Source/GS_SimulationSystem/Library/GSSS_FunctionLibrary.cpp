@@ -8,6 +8,7 @@
 #include "JsonObjectConverter.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "../GamePlay/GSS_GameModeBase.h"
 
@@ -257,6 +258,17 @@ namespace
             FillStructPropertyValueItem(MapProperty->ValueProp, MapHelper.GetValuePtr(Index), Item.Value);
             OutItems.Add(Item);
         }
+    }
+
+    static UGSS_StructPropertyInfoNode* CreateStructPropertyInfoNode(const FGSS_StructPropertyInfo& PropertyInfo)
+    {
+        UGSS_StructPropertyInfoNode* Node = NewObject<UGSS_StructPropertyInfoNode>(GetTransientPackage());
+        if (Node)
+        {
+            Node->SetPropertyInfo(PropertyInfo);
+        }
+
+        return Node;
     }
 
     static void ReadPropertyNameMap(const UScriptStruct* StructDefinition, const void* StructValue, TMap<FString, FString>& OutPropertyNameMap)
@@ -654,6 +666,16 @@ bool UGSSS_FunctionLibrary::StructToStringInternal(const UScriptStruct* StructDe
     return FJsonObjectConverter::UStructToJsonObjectString(StructDefinition, StructValue, OutString, 0, 0, 0, nullptr, false);
 }
 
+FGSS_StructPropertyInfo UGSS_StructPropertyInfoNode::GetPropertyInfo() const
+{
+    return PropertyInfo;
+}
+
+void UGSS_StructPropertyInfoNode::SetPropertyInfo(const FGSS_StructPropertyInfo& InPropertyInfo)
+{
+    PropertyInfo = InPropertyInfo;
+}
+
 bool UGSSS_FunctionLibrary::StringToStructInternal(const FString& InString, const UScriptStruct* StructDefinition, void* OutStruct)
 {
     if (InString.IsEmpty() || StructDefinition == nullptr || OutStruct == nullptr)
@@ -755,6 +777,24 @@ bool UGSSS_FunctionLibrary::GetStructPropertyInfosInternal(const UScriptStruct* 
             {
                 FillMapValueItems(MapProperty, ValuePtr, PropertyInfo.MapValueItems);
             }
+            else if (PropertyInfo.ValueType == EGSS_StructPropertyValueType::Struct)
+            {
+                const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+                if (StructProperty && StructProperty->Struct)
+                {
+                    TArray<FGSS_StructPropertyInfo> ChildPropertyInfos;
+                    if (GetStructPropertyInfosInternal(StructProperty->Struct, ValuePtr, ChildPropertyInfos))
+                    {
+                        for (const FGSS_StructPropertyInfo& ChildPropertyInfo : ChildPropertyInfos)
+                        {
+                            if (UGSS_StructPropertyInfoNode* ChildNode = CreateStructPropertyInfoNode(ChildPropertyInfo))
+                            {
+                                PropertyInfo.StructPropertyInfos.Add(ChildNode);
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         OutPropertyInfos.Add(PropertyInfo);
@@ -792,6 +832,32 @@ bool UGSSS_FunctionLibrary::ApplyStructPropertyInfosToStructInternal(const TArra
         if (ValuePtr == nullptr)
         {
             bSuccess = false;
+            continue;
+        }
+
+        if (PropertyInfo.ValueType == EGSS_StructPropertyValueType::Struct && !PropertyInfo.StructPropertyInfos.IsEmpty())
+        {
+            const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+            if (StructProperty == nullptr || StructProperty->Struct == nullptr)
+            {
+                bSuccess = false;
+                continue;
+            }
+
+            TArray<FGSS_StructPropertyInfo> ChildPropertyInfos;
+            ChildPropertyInfos.Reserve(PropertyInfo.StructPropertyInfos.Num());
+            for (const UGSS_StructPropertyInfoNode* ChildNode : PropertyInfo.StructPropertyInfos)
+            {
+                if (ChildNode)
+                {
+                    ChildPropertyInfos.Add(ChildNode->GetPropertyInfo());
+                }
+            }
+
+            if (!ApplyStructPropertyInfosToStructInternal(ChildPropertyInfos, StructProperty->Struct, ValuePtr))
+            {
+                bSuccess = false;
+            }
             continue;
         }
 

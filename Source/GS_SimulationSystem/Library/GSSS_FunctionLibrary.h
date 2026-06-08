@@ -35,6 +35,8 @@ enum class EGSS_StructPropertyValueType : uint8
 	Set
 };
 
+class UGSS_StructPropertyInfoNode;
+
 USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyValueItem
 {
@@ -102,6 +104,26 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyInfo
 
 	UPROPERTY(BlueprintReadWrite, Category = "GS|StructProperty")
 	TArray<FGSS_StructPropertyMapValueItem> MapValueItems;
+
+	UPROPERTY(BlueprintReadWrite, Category = "GS|StructProperty")
+	TArray<UGSS_StructPropertyInfoNode*> StructPropertyInfos;
+};
+
+UCLASS(BlueprintType)
+class GS_SIMULATIONSYSTEM_API UGSS_StructPropertyInfoNode : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintPure, Category = "GS|StructProperty")
+	FGSS_StructPropertyInfo GetPropertyInfo() const;
+	
+	UFUNCTION(BlueprintCallable, Category = "GS|StructProperty")
+	void SetPropertyInfo(const FGSS_StructPropertyInfo& InPropertyInfo);
+
+protected:
+	UPROPERTY()
+	FGSS_StructPropertyInfo PropertyInfo;
 };
 
 UCLASS()

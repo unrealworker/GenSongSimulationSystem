@@ -40,6 +40,11 @@ USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_SCShelfEditorParamInfo : public FGSS_EditorParamBaseInfo
 {
 	GENERATED_BODY()
+
+	FGSS_SCShelfEditorParamInfo()
+	{
+		PropertyNameMap.Add(TEXT("LineNum"), TEXT("货架排号"));
+	}
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	int32 LineNum = 1;
