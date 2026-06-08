@@ -438,5 +438,9 @@ AActor* UDuplicateActorRuntime::DuplicateActorRuntime(
 	DuplicateNestedRuntimeObjects(OriginalActor, NewActor);
 	NewActor->SetActorTransform(FinalTransform);
 	RefreshActorRenderState(NewActor);
+	if (NewActor->GetClass()->ImplementsInterface(UDuplicateActorCopyCompletedInterface::StaticClass()))
+	{
+		IDuplicateActorCopyCompletedInterface::Execute_OnDuplicateActorCopyCompleted(NewActor, OriginalActor);
+	}
 	return NewActor;
 }

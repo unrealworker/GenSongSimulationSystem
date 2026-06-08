@@ -3,10 +3,26 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/Interface.h"
 #include "UObject/Object.h"
 #include "DuplicateActorRuntime.generated.h"
 
 class AActor;
+
+UINTERFACE(BlueprintType)
+class GS_SIMULATIONSYSTEM_API UDuplicateActorCopyCompletedInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class GS_SIMULATIONSYSTEM_API IDuplicateActorCopyCompletedInterface
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "DuplicateActor")
+	void OnDuplicateActorCopyCompleted(AActor* OriginalActor);
+};
 
 UCLASS()
 class GS_SIMULATIONSYSTEM_API UDuplicateActorRuntime : public UObject
@@ -14,7 +30,7 @@ class GS_SIMULATIONSYSTEM_API UDuplicateActorRuntime : public UObject
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category = "GSDT|Actor", meta = (AdvancedDisplay = "SpawnTransform,bUseOverrideTransform", AutoCreateRefTerm = "SpawnTransform"))
+	UFUNCTION(BlueprintCallable, Category = "DuplicateActor", meta = (AdvancedDisplay = "SpawnTransform,bUseOverrideTransform", AutoCreateRefTerm = "SpawnTransform"))
 	static AActor* DuplicateActorRuntime(
 		AActor* OriginalActor,
 		const FTransform& SpawnTransform,
