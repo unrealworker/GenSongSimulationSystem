@@ -68,6 +68,9 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SLStackerCraneEditorParamInfo : public FGSS_
 	int32 ColumnNum = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	int32 LayerNum = 8;
+	//默认物料占比
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float DefaultPackageRate = 0.5;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	FName GroupTitleName1 = "DefaultGroupName";
