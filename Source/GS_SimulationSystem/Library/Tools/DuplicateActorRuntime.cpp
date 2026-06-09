@@ -277,6 +277,19 @@ namespace
 		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
 		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs);
 
+	static void AddActorComponentMappings(
+		AActor* SourceActor,
+		AActor* TargetActor,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap);
+
+	static void DuplicateInstancedObjectProperties(
+		UObject* SourceObject,
+		UObject* TargetObject,
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs);
+
 	static bool IsRuntimeSubObjectOwnedByActor(AActor* RuntimeSubObject, AActor* OwnerActor)
 	{
 		if (!IsValid(RuntimeSubObject) || !IsValid(OwnerActor))
@@ -294,39 +307,115 @@ namespace
 		return AttachParent && AttachParent->GetOwner() == OwnerActor;
 	}
 
-	static void DestroyAutoCreatedRuntimeSubObjectActors(AActor* Actor)
+	static void AddAutoCreatedRuntimeSubObjectActorMappings(
+		AActor* OriginalActor,
+		AActor* NewActor,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs)
 	{
-		if (!IsValid(Actor))
+		if (!IsValid(OriginalActor) || !IsValid(NewActor))
 		{
 			return;
 		}
 
-		TSet<AActor*> ActorsToDestroy;
-		TArray<UDuplicateRuntimeSubObjectsComponent*> DuplicateComponents;
-		Actor->GetComponents(DuplicateComponents);
-		for (UDuplicateRuntimeSubObjectsComponent* DuplicateComponent : DuplicateComponents)
+		TArray<AActor*> SourceRuntimeSubObjects;
+		TArray<UDuplicateRuntimeSubObjectsComponent*> SourceDuplicateComponents;
+		OriginalActor->GetComponents(SourceDuplicateComponents);
+		for (UDuplicateRuntimeSubObjectsComponent* SourceDuplicateComponent : SourceDuplicateComponents)
 		{
-			if (!IsValid(DuplicateComponent))
+			if (!IsValid(SourceDuplicateComponent))
 			{
 				continue;
 			}
 
-			for (AActor* RuntimeSubObject : DuplicateComponent->RuntimeSubObjectsToDuplicate)
+			for (AActor* RuntimeSubObject : SourceDuplicateComponent->RuntimeSubObjectsToDuplicate)
 			{
-				if (IsRuntimeSubObjectOwnedByActor(RuntimeSubObject, Actor))
+				if (IsValid(RuntimeSubObject) && RuntimeSubObject != OriginalActor)
 				{
-					ActorsToDestroy.Add(RuntimeSubObject);
+					SourceRuntimeSubObjects.Add(RuntimeSubObject);
+				}
+			}
+		}
+
+		TArray<AActor*> TargetRuntimeSubObjects;
+		TArray<UDuplicateRuntimeSubObjectsComponent*> TargetDuplicateComponents;
+		NewActor->GetComponents(TargetDuplicateComponents);
+		for (UDuplicateRuntimeSubObjectsComponent* TargetDuplicateComponent : TargetDuplicateComponents)
+		{
+			if (!IsValid(TargetDuplicateComponent))
+			{
+				continue;
+			}
+
+			for (AActor* RuntimeSubObject : TargetDuplicateComponent->RuntimeSubObjectsToDuplicate)
+			{
+				if (IsRuntimeSubObjectOwnedByActor(RuntimeSubObject, NewActor))
+				{
+					TargetRuntimeSubObjects.Add(RuntimeSubObject);
 				}
 			}
 
-			DuplicateComponent->ClearRuntimeSubObjectsToDuplicate();
+			TargetDuplicateComponent->ClearRuntimeSubObjectsToDuplicate();
 		}
 
-		for (AActor* RuntimeSubObject : ActorsToDestroy)
+		TSet<AActor*> UsedTargetRuntimeSubObjects;
+		for (AActor* SourceRuntimeSubObject : SourceRuntimeSubObjects)
 		{
-			if (IsValid(RuntimeSubObject))
+			if (!IsValid(SourceRuntimeSubObject) || DuplicatedObjectMap.Contains(SourceRuntimeSubObject))
 			{
-				RuntimeSubObject->Destroy();
+				continue;
+			}
+
+			AActor* MatchedTargetRuntimeSubObject = nullptr;
+			for (AActor* TargetRuntimeSubObject : TargetRuntimeSubObjects)
+			{
+				if (IsValid(TargetRuntimeSubObject) &&
+					!UsedTargetRuntimeSubObjects.Contains(TargetRuntimeSubObject) &&
+					TargetRuntimeSubObject->GetClass() == SourceRuntimeSubObject->GetClass())
+				{
+					MatchedTargetRuntimeSubObject = TargetRuntimeSubObject;
+					break;
+				}
+			}
+
+			if (!IsValid(MatchedTargetRuntimeSubObject))
+			{
+				continue;
+			}
+
+			DuplicatedObjectMap.Add(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject);
+			DuplicatedActorPairs.Emplace(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject);
+			UsedTargetRuntimeSubObjects.Add(MatchedTargetRuntimeSubObject);
+			AddActorComponentMappings(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, DuplicatedObjectMap);
+			DuplicateExplicitRuntimeSubObjectActors(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, DuplicatedObjectMap, DuplicatedActorPairs);
+
+			CopyRuntimeProperties(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, true, DuplicatedObjectMap);
+			DuplicateInstancedObjectProperties(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
+
+			TArray<UActorComponent*> SourceComponents;
+			SourceRuntimeSubObject->GetComponents(SourceComponents);
+			for (UActorComponent* SourceComponent : SourceComponents)
+			{
+				if (!IsValid(SourceComponent))
+				{
+					continue;
+				}
+
+				UObject* const* TargetComponentPtr = DuplicatedObjectMap.Find(SourceComponent);
+				if (TargetComponentPtr == nullptr || !IsValid(*TargetComponentPtr))
+				{
+					UE_LOG(
+						LogDuplicateActorRuntime,
+						Warning,
+						TEXT("No reused component found for runtime copy. SourceActor=%s SourceComponent=%s Class=%s"),
+						*GetNameSafe(SourceRuntimeSubObject),
+						*GetNameSafe(SourceComponent),
+						*GetNameSafe(SourceComponent->GetClass()));
+					continue;
+				}
+
+				CopyRuntimeProperties(SourceComponent, *TargetComponentPtr, true, DuplicatedObjectMap);
+				DuplicateInstancedObjectProperties(SourceComponent, *TargetComponentPtr, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 			}
 		}
 	}
@@ -823,7 +912,7 @@ namespace
 		DuplicatedObjectMap.Add(OriginalActor, NewActor);
 
 		AddActorComponentMappings(OriginalActor, NewActor, DuplicatedObjectMap);
-		DestroyAutoCreatedRuntimeSubObjectActors(NewActor);
+		AddAutoCreatedRuntimeSubObjectActorMappings(OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 
 		for (UActorComponent* OriginalComponent : OriginalComponents)
 		{
