@@ -2,14 +2,16 @@
 
 
 #include "DuplicateActorRuntime.h"
-
+#include "DuplicateRuntimeSubObjectsComponent.h"
 #include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogDuplicateActorRuntime, Log, All);
 
 namespace
 {
@@ -50,9 +52,25 @@ namespace
 			{
 				if (MapHelper.IsValidIndex(Index))
 				{
+					RemapObjectReferencesInValue(MapProperty->KeyProp, MapHelper.GetKeyPtr(Index), ObjectRemap);
 					RemapObjectReferencesInValue(MapProperty->ValueProp, MapHelper.GetValuePtr(Index), ObjectRemap);
 				}
 			}
+			MapHelper.Rehash();
+			return;
+		}
+
+		if (FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			FScriptSetHelper SetHelper(SetProperty, ValuePtr);
+			for (int32 Index = 0; Index < SetHelper.GetMaxIndex(); ++Index)
+			{
+				if (SetHelper.IsValidIndex(Index))
+				{
+					RemapObjectReferencesInValue(SetProperty->ElementProp, SetHelper.GetElementPtr(Index), ObjectRemap);
+				}
+			}
+			SetHelper.Rehash();
 			return;
 		}
 
@@ -66,6 +84,49 @@ namespace
 					ChildProperty->ContainerPtrToValuePtr<void>(ValuePtr),
 					ObjectRemap);
 			}
+		}
+	}
+
+	static bool IsSceneAttachmentProperty(const FProperty* Property)
+	{
+		if (Property == nullptr || Property->GetOwnerClass() != USceneComponent::StaticClass())
+		{
+			return false;
+		}
+
+		const FName PropertyName = Property->GetFName();
+		return PropertyName == TEXT("AttachParent") ||
+			PropertyName == TEXT("AttachChildren") ||
+			PropertyName == TEXT("AttachSocketName");
+	}
+
+	static bool IsEngineBaseActorOrComponentProperty(const FProperty* Property);
+
+	static void RemapObjectReferencesInObject(
+		UObject* TargetObject,
+		const TMap<const UObject*, UObject*>& ObjectRemap)
+	{
+		if (!IsValid(TargetObject))
+		{
+			return;
+		}
+
+		for (TFieldIterator<FProperty> PropertyIt(TargetObject->GetClass(), EFieldIterationFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+		{
+			FProperty* Property = *PropertyIt;
+			if (Property == nullptr ||
+				Property->IsA<FDelegateProperty>() ||
+				Property->IsA<FMulticastDelegateProperty>() ||
+				IsSceneAttachmentProperty(Property) ||
+				IsEngineBaseActorOrComponentProperty(Property))
+			{
+				continue;
+			}
+
+			RemapObjectReferencesInValue(
+				Property,
+				Property->ContainerPtrToValuePtr<void>(TargetObject),
+				ObjectRemap);
 		}
 	}
 
@@ -99,7 +160,8 @@ namespace
 		const UClass* OwnerClass = Property->GetOwnerClass();
 		return OwnerClass == AActor::StaticClass() ||
 			OwnerClass == UActorComponent::StaticClass() ||
-			OwnerClass == USceneComponent::StaticClass();
+			OwnerClass == USceneComponent::StaticClass() ||
+			OwnerClass == UPrimitiveComponent::StaticClass();
 	}
 
 	static void CopyRuntimeProperties(
@@ -121,6 +183,11 @@ namespace
 				continue;
 			}
 
+			if (IsSceneAttachmentProperty(Property))
+			{
+				continue;
+			}
+
 			if (bSkipEngineBaseProperties && IsEngineBaseActorOrComponentProperty(Property))
 			{
 				continue;
@@ -134,16 +201,52 @@ namespace
 		}
 	}
 
-	static bool ShouldDuplicateReferencedObject(const UObject* ReferencedObject, const UObject* SourceOwner)
+	static bool IsObjectInSourceRoot(const UObject* Object, const UObject* SourceRoot)
 	{
-		if (!IsValid(ReferencedObject) || !IsValid(SourceOwner))
+		return IsValid(Object) &&
+			IsValid(SourceRoot) &&
+			Object != SourceRoot &&
+			Object->IsIn(SourceRoot);
+	}
+
+	static bool IsObjectInDuplicatedSourceGraph(
+		const UObject* Object,
+		const UObject* SourceRoot,
+		const TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+	{
+		if (IsObjectInSourceRoot(Object, SourceRoot))
+		{
+			return true;
+		}
+
+		for (const TPair<const UObject*, UObject*>& DuplicatedObjectPair : DuplicatedObjectMap)
+		{
+			const UObject* SourceObject = DuplicatedObjectPair.Key;
+			if (IsValid(SourceObject) &&
+				SourceObject != SourceRoot &&
+				IsValid(Object) &&
+				Object->IsIn(SourceObject))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static bool ShouldDuplicateReferencedObject(
+		const UObject* ReferencedObject,
+		const UObject* SourceRoot,
+		const TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+	{
+		if (!IsValid(ReferencedObject) || !IsValid(SourceRoot))
 		{
 			return false;
 		}
 
-		if (ReferencedObject->IsA<AActor>() || ReferencedObject->IsA<UActorComponent>())
+		if (const AActor* ReferencedActor = Cast<AActor>(ReferencedObject))
 		{
-			return false;
+			return DuplicatedObjectMap.Contains(ReferencedActor);
 		}
 
 		if (ReferencedObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_DefaultSubObject))
@@ -151,21 +254,180 @@ namespace
 			return false;
 		}
 
-		return ReferencedObject->GetOuter() == SourceOwner;
+		return IsObjectInDuplicatedSourceGraph(ReferencedObject, SourceRoot, DuplicatedObjectMap);
 	}
 
 	static UObject* DuplicateReferencedObject(
 		UObject* ReferencedObject,
-		UObject* NewOwner,
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs);
+
+	static AActor* DuplicateReferencedActor(
+		AActor* ReferencedActor,
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs);
+
+	static void DuplicateExplicitRuntimeSubObjectActors(
+		AActor* OriginalActor,
+		AActor* NewActor,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs);
+
+	static void AddActorComponentMappings(
+		AActor* SourceActor,
+		AActor* TargetActor,
 		TMap<const UObject*, UObject*>& DuplicatedObjectMap);
+
+	static void DuplicateInstancedObjectProperties(
+		UObject* SourceObject,
+		UObject* TargetObject,
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs);
+
+	static bool IsRuntimeSubObjectOwnedByActor(AActor* RuntimeSubObject, AActor* OwnerActor)
+	{
+		if (!IsValid(RuntimeSubObject) || !IsValid(OwnerActor))
+		{
+			return false;
+		}
+
+		if (RuntimeSubObject->GetOwner() == OwnerActor)
+		{
+			return true;
+		}
+
+		USceneComponent* RootComponent = RuntimeSubObject->GetRootComponent();
+		USceneComponent* AttachParent = RootComponent ? RootComponent->GetAttachParent() : nullptr;
+		return AttachParent && AttachParent->GetOwner() == OwnerActor;
+	}
+
+	static void AddAutoCreatedRuntimeSubObjectActorMappings(
+		AActor* OriginalActor,
+		AActor* NewActor,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs)
+	{
+		if (!IsValid(OriginalActor) || !IsValid(NewActor))
+		{
+			return;
+		}
+
+		TArray<AActor*> SourceRuntimeSubObjects;
+		TArray<UDuplicateRuntimeSubObjectsComponent*> SourceDuplicateComponents;
+		OriginalActor->GetComponents(SourceDuplicateComponents);
+		for (UDuplicateRuntimeSubObjectsComponent* SourceDuplicateComponent : SourceDuplicateComponents)
+		{
+			if (!IsValid(SourceDuplicateComponent))
+			{
+				continue;
+			}
+
+			for (AActor* RuntimeSubObject : SourceDuplicateComponent->RuntimeSubObjectsToDuplicate)
+			{
+				if (IsValid(RuntimeSubObject) && RuntimeSubObject != OriginalActor)
+				{
+					SourceRuntimeSubObjects.Add(RuntimeSubObject);
+				}
+			}
+		}
+
+		TArray<AActor*> TargetRuntimeSubObjects;
+		TArray<UDuplicateRuntimeSubObjectsComponent*> TargetDuplicateComponents;
+		NewActor->GetComponents(TargetDuplicateComponents);
+		for (UDuplicateRuntimeSubObjectsComponent* TargetDuplicateComponent : TargetDuplicateComponents)
+		{
+			if (!IsValid(TargetDuplicateComponent))
+			{
+				continue;
+			}
+
+			for (AActor* RuntimeSubObject : TargetDuplicateComponent->RuntimeSubObjectsToDuplicate)
+			{
+				if (IsRuntimeSubObjectOwnedByActor(RuntimeSubObject, NewActor))
+				{
+					TargetRuntimeSubObjects.Add(RuntimeSubObject);
+				}
+			}
+
+			TargetDuplicateComponent->ClearRuntimeSubObjectsToDuplicate();
+		}
+
+		TSet<AActor*> UsedTargetRuntimeSubObjects;
+		for (AActor* SourceRuntimeSubObject : SourceRuntimeSubObjects)
+		{
+			if (!IsValid(SourceRuntimeSubObject) || DuplicatedObjectMap.Contains(SourceRuntimeSubObject))
+			{
+				continue;
+			}
+
+			AActor* MatchedTargetRuntimeSubObject = nullptr;
+			for (AActor* TargetRuntimeSubObject : TargetRuntimeSubObjects)
+			{
+				if (IsValid(TargetRuntimeSubObject) &&
+					!UsedTargetRuntimeSubObjects.Contains(TargetRuntimeSubObject) &&
+					TargetRuntimeSubObject->GetClass() == SourceRuntimeSubObject->GetClass())
+				{
+					MatchedTargetRuntimeSubObject = TargetRuntimeSubObject;
+					break;
+				}
+			}
+
+			if (!IsValid(MatchedTargetRuntimeSubObject))
+			{
+				continue;
+			}
+
+			DuplicatedObjectMap.Add(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject);
+			DuplicatedActorPairs.Emplace(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject);
+			UsedTargetRuntimeSubObjects.Add(MatchedTargetRuntimeSubObject);
+			AddActorComponentMappings(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, DuplicatedObjectMap);
+			DuplicateExplicitRuntimeSubObjectActors(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, DuplicatedObjectMap, DuplicatedActorPairs);
+
+			CopyRuntimeProperties(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, true, DuplicatedObjectMap);
+			DuplicateInstancedObjectProperties(SourceRuntimeSubObject, MatchedTargetRuntimeSubObject, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
+
+			TArray<UActorComponent*> SourceComponents;
+			SourceRuntimeSubObject->GetComponents(SourceComponents);
+			for (UActorComponent* SourceComponent : SourceComponents)
+			{
+				if (!IsValid(SourceComponent))
+				{
+					continue;
+				}
+
+				UObject* const* TargetComponentPtr = DuplicatedObjectMap.Find(SourceComponent);
+				if (TargetComponentPtr == nullptr || !IsValid(*TargetComponentPtr))
+				{
+					UE_LOG(
+						LogDuplicateActorRuntime,
+						Warning,
+						TEXT("No reused component found for runtime copy. SourceActor=%s SourceComponent=%s Class=%s"),
+						*GetNameSafe(SourceRuntimeSubObject),
+						*GetNameSafe(SourceComponent),
+						*GetNameSafe(SourceComponent->GetClass()));
+					continue;
+				}
+
+				CopyRuntimeProperties(SourceComponent, *TargetComponentPtr, true, DuplicatedObjectMap);
+				DuplicateInstancedObjectProperties(SourceComponent, *TargetComponentPtr, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
+			}
+		}
+	}
 
 	static void DuplicateInstancedObjectReferencesInValue(
 		FProperty* Property,
 		void* SourceValuePtr,
 		void* TargetValuePtr,
-		UObject* SourceOwner,
-		UObject* TargetOwner,
-		TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs)
 	{
 		if (Property == nullptr || SourceValuePtr == nullptr || TargetValuePtr == nullptr)
 		{
@@ -175,9 +437,9 @@ namespace
 		if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
 		{
 			UObject* SourceValue = ObjectProperty->GetObjectPropertyValue(SourceValuePtr);
-			if (ShouldDuplicateReferencedObject(SourceValue, SourceOwner))
+			if (ShouldDuplicateReferencedObject(SourceValue, SourceRoot, DuplicatedObjectMap))
 			{
-				UObject* NewValue = DuplicateReferencedObject(SourceValue, TargetOwner, DuplicatedObjectMap);
+				UObject* NewValue = DuplicateReferencedObject(SourceValue, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
 				if (IsValid(NewValue))
 				{
 					ObjectProperty->SetObjectPropertyValue(TargetValuePtr, NewValue);
@@ -201,9 +463,10 @@ namespace
 					ArrayProperty->Inner,
 					SourceArrayHelper.GetRawPtr(Index),
 					TargetArrayHelper.GetRawPtr(Index),
-					SourceOwner,
-					TargetOwner,
-					DuplicatedObjectMap);
+					SourceRoot,
+					TargetRoot,
+					DuplicatedObjectMap,
+					DuplicatedActorPairs);
 			}
 			return;
 		}
@@ -217,14 +480,46 @@ namespace
 				if (SourceMapHelper.IsValidIndex(Index) && TargetMapHelper.IsValidIndex(Index))
 				{
 					DuplicateInstancedObjectReferencesInValue(
+						MapProperty->KeyProp,
+						SourceMapHelper.GetKeyPtr(Index),
+						TargetMapHelper.GetKeyPtr(Index),
+						SourceRoot,
+						TargetRoot,
+						DuplicatedObjectMap,
+						DuplicatedActorPairs);
+					DuplicateInstancedObjectReferencesInValue(
 						MapProperty->ValueProp,
 						SourceMapHelper.GetValuePtr(Index),
 						TargetMapHelper.GetValuePtr(Index),
-						SourceOwner,
-						TargetOwner,
-						DuplicatedObjectMap);
+						SourceRoot,
+						TargetRoot,
+						DuplicatedObjectMap,
+						DuplicatedActorPairs);
 				}
 			}
+			TargetMapHelper.Rehash();
+			return;
+		}
+
+		if (FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			FScriptSetHelper SourceSetHelper(SetProperty, SourceValuePtr);
+			FScriptSetHelper TargetSetHelper(SetProperty, TargetValuePtr);
+			for (int32 Index = 0; Index < SourceSetHelper.GetMaxIndex() && Index < TargetSetHelper.GetMaxIndex(); ++Index)
+			{
+				if (SourceSetHelper.IsValidIndex(Index) && TargetSetHelper.IsValidIndex(Index))
+				{
+					DuplicateInstancedObjectReferencesInValue(
+						SetProperty->ElementProp,
+						SourceSetHelper.GetElementPtr(Index),
+						TargetSetHelper.GetElementPtr(Index),
+						SourceRoot,
+						TargetRoot,
+						DuplicatedObjectMap,
+						DuplicatedActorPairs);
+				}
+			}
+			TargetSetHelper.Rehash();
 			return;
 		}
 
@@ -237,9 +532,10 @@ namespace
 					ChildProperty,
 					ChildProperty->ContainerPtrToValuePtr<void>(SourceValuePtr),
 					ChildProperty->ContainerPtrToValuePtr<void>(TargetValuePtr),
-					SourceOwner,
-					TargetOwner,
-					DuplicatedObjectMap);
+					SourceRoot,
+					TargetRoot,
+					DuplicatedObjectMap,
+					DuplicatedActorPairs);
 			}
 		}
 	}
@@ -247,7 +543,10 @@ namespace
 	static void DuplicateInstancedObjectProperties(
 		UObject* SourceObject,
 		UObject* TargetObject,
-		TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs)
 	{
 		if (!IsValid(SourceObject) || !IsValid(TargetObject))
 		{
@@ -257,7 +556,9 @@ namespace
 		for (TFieldIterator<FProperty> PropertyIt(SourceObject->GetClass(), EFieldIterationFlags::IncludeSuper); PropertyIt; ++PropertyIt)
 		{
 			FProperty* Property = *PropertyIt;
-			if (Property == nullptr)
+			if (!ShouldCopyRuntimeProperty(Property) ||
+				IsSceneAttachmentProperty(Property) ||
+				IsEngineBaseActorOrComponentProperty(Property))
 			{
 				continue;
 			}
@@ -266,18 +567,21 @@ namespace
 				Property,
 				Property->ContainerPtrToValuePtr<void>(SourceObject),
 				Property->ContainerPtrToValuePtr<void>(TargetObject),
-				SourceObject,
-				TargetObject,
-				DuplicatedObjectMap);
+				SourceRoot,
+				TargetRoot,
+				DuplicatedObjectMap,
+				DuplicatedActorPairs);
 		}
 	}
 
 	static UObject* DuplicateReferencedObject(
 		UObject* ReferencedObject,
-		UObject* NewOwner,
-		TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs)
 	{
-		if (!IsValid(ReferencedObject) || !IsValid(NewOwner))
+		if (!IsValid(ReferencedObject) || !IsValid(SourceRoot) || !IsValid(TargetRoot))
 		{
 			return nullptr;
 		}
@@ -285,6 +589,30 @@ namespace
 		if (UObject** ExistingObject = DuplicatedObjectMap.Find(ReferencedObject))
 		{
 			return *ExistingObject;
+		}
+
+		UObject* NewOwner = TargetRoot;
+		UObject* SourceOuter = ReferencedObject->GetOuter();
+		if (SourceOuter != nullptr && SourceOuter != SourceRoot)
+		{
+			if (UObject* const* ExistingOuter = DuplicatedObjectMap.Find(SourceOuter))
+			{
+				NewOwner = *ExistingOuter;
+			}
+			else if (ShouldDuplicateReferencedObject(SourceOuter, SourceRoot, DuplicatedObjectMap))
+			{
+				NewOwner = DuplicateReferencedObject(SourceOuter, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
+			}
+		}
+
+		if (!IsValid(NewOwner))
+		{
+			return nullptr;
+		}
+
+		if (AActor* ReferencedActor = Cast<AActor>(ReferencedObject))
+		{
+			return DuplicateReferencedActor(ReferencedActor, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
 		}
 
 		UObject* ExistingOwnedObject = StaticFindObjectFast(
@@ -295,7 +623,7 @@ namespace
 		if (IsValid(ExistingOwnedObject) && ExistingOwnedObject->GetClass() == ReferencedObject->GetClass())
 		{
 			DuplicatedObjectMap.Add(ReferencedObject, ExistingOwnedObject);
-			DuplicateInstancedObjectProperties(ReferencedObject, ExistingOwnedObject, DuplicatedObjectMap);
+			DuplicateInstancedObjectProperties(ReferencedObject, ExistingOwnedObject, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
 			return ExistingOwnedObject;
 		}
 
@@ -306,8 +634,267 @@ namespace
 		}
 
 		DuplicatedObjectMap.Add(ReferencedObject, NewObject);
-		DuplicateInstancedObjectProperties(ReferencedObject, NewObject, DuplicatedObjectMap);
+		if (UActorComponent* NewComponent = Cast<UActorComponent>(NewObject))
+		{
+			if (AActor* NewOwnerActor = Cast<AActor>(NewOwner))
+			{
+				NewOwnerActor->AddInstanceComponent(NewComponent);
+			}
+		}
+
+		DuplicateInstancedObjectProperties(ReferencedObject, NewObject, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
 		return NewObject;
+	}
+
+	static void AddActorComponentMappings(
+		AActor* SourceActor,
+		AActor* TargetActor,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+	{
+		if (!IsValid(SourceActor) || !IsValid(TargetActor))
+		{
+			return;
+		}
+
+		TArray<UActorComponent*> SourceComponents;
+		SourceActor->GetComponents(SourceComponents);
+
+		TArray<UActorComponent*> TargetComponents;
+		TargetActor->GetComponents(TargetComponents);
+
+		TMap<FName, UActorComponent*> TargetComponentByName;
+		TSet<UActorComponent*> UsedTargetComponents;
+		for (UActorComponent* TargetComponent : TargetComponents)
+		{
+			if (IsValid(TargetComponent))
+			{
+				TargetComponentByName.Add(TargetComponent->GetFName(), TargetComponent);
+			}
+		}
+
+		for (UActorComponent* SourceComponent : SourceComponents)
+		{
+			if (!IsValid(SourceComponent) || DuplicatedObjectMap.Contains(SourceComponent))
+			{
+				continue;
+			}
+
+			UActorComponent* const* TargetComponentPtr = TargetComponentByName.Find(SourceComponent->GetFName());
+			if (TargetComponentPtr != nullptr && IsValid(*TargetComponentPtr))
+			{
+				DuplicatedObjectMap.Add(SourceComponent, *TargetComponentPtr);
+				UsedTargetComponents.Add(*TargetComponentPtr);
+			}
+		}
+
+		for (UActorComponent* SourceComponent : SourceComponents)
+		{
+			if (!IsValid(SourceComponent) || DuplicatedObjectMap.Contains(SourceComponent))
+			{
+				continue;
+			}
+
+			for (UActorComponent* TargetComponent : TargetComponents)
+			{
+				if (!IsValid(TargetComponent) ||
+					UsedTargetComponents.Contains(TargetComponent) ||
+					SourceComponent->GetClass() != TargetComponent->GetClass() ||
+					SourceComponent->IsCreatedByConstructionScript() != TargetComponent->IsCreatedByConstructionScript())
+				{
+					continue;
+				}
+
+				DuplicatedObjectMap.Add(SourceComponent, TargetComponent);
+				UsedTargetComponents.Add(TargetComponent);
+				break;
+			}
+		}
+	}
+
+	static AActor* DuplicateReferencedActor(
+		AActor* ReferencedActor,
+		UObject* SourceRoot,
+		UObject* TargetRoot,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs)
+	{
+		if (!IsValid(ReferencedActor) || !IsValid(TargetRoot))
+		{
+			return nullptr;
+		}
+
+		if (UObject** ExistingObject = DuplicatedObjectMap.Find(ReferencedActor))
+		{
+			return Cast<AActor>(*ExistingObject);
+		}
+
+		AActor* TargetRootActor = Cast<AActor>(TargetRoot);
+		UWorld* World = TargetRootActor != nullptr ? TargetRootActor->GetWorld() : nullptr;
+		if (!IsValid(TargetRootActor) || !IsValid(World))
+		{
+			return nullptr;
+		}
+
+		AActor* NewOwner = nullptr;
+		if (AActor* SourceOwner = ReferencedActor->GetOwner())
+		{
+			if (UObject* const* NewOwnerObject = DuplicatedObjectMap.Find(SourceOwner))
+			{
+				NewOwner = Cast<AActor>(*NewOwnerObject);
+			}
+		}
+
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Owner = NewOwner;
+		SpawnParameters.OverrideLevel = TargetRootActor->GetLevel();
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParameters.bDeferConstruction = true;
+		SpawnParameters.Name = MakeUniqueObjectName(
+			TargetRootActor->GetLevel(),
+			ReferencedActor->GetClass(),
+			ReferencedActor->GetFName());
+
+		const FTransform SourceTransform = ReferencedActor->GetActorTransform();
+		AActor* NewActor = World->SpawnActor<AActor>(
+			ReferencedActor->GetClass(),
+			SourceTransform,
+			SpawnParameters);
+		if (!IsValid(NewActor))
+		{
+			return nullptr;
+		}
+
+		DuplicatedObjectMap.Add(ReferencedActor, NewActor);
+		DuplicatedActorPairs.Emplace(ReferencedActor, NewActor);
+		NewActor->FinishSpawning(SourceTransform, false);
+		AddActorComponentMappings(ReferencedActor, NewActor, DuplicatedObjectMap);
+		DuplicateExplicitRuntimeSubObjectActors(ReferencedActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
+
+		CopyRuntimeProperties(ReferencedActor, NewActor, true, DuplicatedObjectMap);
+		DuplicateInstancedObjectProperties(ReferencedActor, NewActor, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
+
+		TArray<UActorComponent*> SourceComponents;
+		ReferencedActor->GetComponents(SourceComponents);
+		for (UActorComponent* SourceComponent : SourceComponents)
+		{
+			if (!IsValid(SourceComponent))
+			{
+				continue;
+			}
+
+			UObject* const* TargetComponentPtr = DuplicatedObjectMap.Find(SourceComponent);
+			if (TargetComponentPtr == nullptr || !IsValid(*TargetComponentPtr))
+			{
+				UE_LOG(
+					LogDuplicateActorRuntime,
+					Warning,
+					TEXT("No duplicated component found for runtime copy. SourceActor=%s SourceComponent=%s Class=%s"),
+					*GetNameSafe(ReferencedActor),
+					*GetNameSafe(SourceComponent),
+					*GetNameSafe(SourceComponent->GetClass()));
+				continue;
+			}
+
+			CopyRuntimeProperties(SourceComponent, *TargetComponentPtr, true, DuplicatedObjectMap);
+			DuplicateInstancedObjectProperties(SourceComponent, *TargetComponentPtr, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
+		}
+
+		return NewActor;
+	}
+
+	static void DuplicateExplicitRuntimeSubObjectActors(
+		AActor* OriginalActor,
+		AActor* NewActor,
+		TMap<const UObject*, UObject*>& DuplicatedObjectMap,
+		TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs)
+	{
+		if (!IsValid(OriginalActor) || !IsValid(NewActor))
+		{
+			return;
+		}
+
+		TArray<UDuplicateRuntimeSubObjectsComponent*> SourceComponents;
+		OriginalActor->GetComponents(SourceComponents);
+		for (UDuplicateRuntimeSubObjectsComponent* SourceComponent : SourceComponents)
+		{
+			if (!IsValid(SourceComponent))
+			{
+				continue;
+			}
+
+			for (AActor* RuntimeSubObject : SourceComponent->RuntimeSubObjectsToDuplicate)
+			{
+				if (IsValid(RuntimeSubObject) && RuntimeSubObject != OriginalActor)
+				{
+					DuplicateReferencedActor(RuntimeSubObject, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
+				}
+			}
+		}
+	}
+
+	static void RestoreExplicitRuntimeSubObjectActorAttachment(
+		AActor* SourceActor,
+		AActor* TargetActor,
+		const TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+	{
+		if (!IsValid(SourceActor) || !IsValid(TargetActor))
+		{
+			return;
+		}
+
+		USceneComponent* SourceRoot = SourceActor->GetRootComponent();
+		USceneComponent* TargetRoot = TargetActor->GetRootComponent();
+		if (!IsValid(SourceRoot) || !IsValid(TargetRoot))
+		{
+			return;
+		}
+
+		USceneComponent* SourceAttachParent = SourceRoot->GetAttachParent();
+		USceneComponent* TargetAttachParent = nullptr;
+		if (UObject* const* TargetAttachParentObject = DuplicatedObjectMap.Find(SourceAttachParent))
+		{
+			TargetAttachParent = Cast<USceneComponent>(*TargetAttachParentObject);
+		}
+
+		if (IsValid(TargetAttachParent))
+		{
+			USceneComponent* CurrentAttachParent = TargetRoot->GetAttachParent();
+			if (CurrentAttachParent == TargetAttachParent &&
+				TargetAttachParent->GetAttachChildren().Contains(TargetRoot))
+			{
+				TargetRoot->SetRelativeTransform(SourceRoot->GetRelativeTransform());
+				return;
+			}
+
+			if (CurrentAttachParent != nullptr &&
+				!CurrentAttachParent->GetAttachChildren().Contains(TargetRoot))
+			{
+				UE_LOG(
+					LogDuplicateActorRuntime,
+					Warning,
+					TEXT("Skip reattaching inconsistent actor root to avoid detach assert. Actor=%s Root=%s CurrentParent=%s"),
+					*GetNameSafe(TargetActor),
+					*GetNameSafe(TargetRoot),
+					*GetNameSafe(CurrentAttachParent));
+				return;
+			}
+
+			TargetRoot->AttachToComponent(
+				TargetAttachParent,
+				FAttachmentTransformRules::KeepRelativeTransform,
+				SourceRoot->GetAttachSocketName());
+			TargetRoot->SetRelativeTransform(SourceRoot->GetRelativeTransform());
+		}
+	}
+
+	static void RestoreExplicitRuntimeSubObjectActorAttachments(
+		const TArray<TPair<AActor*, AActor*>>& DuplicatedActorPairs,
+		const TMap<const UObject*, UObject*>& DuplicatedObjectMap)
+	{
+		for (const TPair<AActor*, AActor*>& DuplicatedActorPair : DuplicatedActorPairs)
+		{
+			RestoreExplicitRuntimeSubObjectActorAttachment(DuplicatedActorPair.Key, DuplicatedActorPair.Value, DuplicatedObjectMap);
+		}
 	}
 
 	static void DuplicateNestedRuntimeObjects(AActor* OriginalActor, AActor* NewActor)
@@ -320,37 +907,26 @@ namespace
 		TArray<UActorComponent*> OriginalComponents;
 		OriginalActor->GetComponents(OriginalComponents);
 
-		TArray<UActorComponent*> NewComponents;
-		NewActor->GetComponents(NewComponents);
-
 		TMap<const UObject*, UObject*> DuplicatedObjectMap;
+		TArray<TPair<AActor*, AActor*>> DuplicatedActorPairs;
 		DuplicatedObjectMap.Add(OriginalActor, NewActor);
 
-		TMap<FName, UActorComponent*> NewComponentByName;
-		for (UActorComponent* NewComponent : NewComponents)
-		{
-			if (IsValid(NewComponent))
-			{
-				NewComponentByName.Add(NewComponent->GetFName(), NewComponent);
-			}
-		}
+		AddActorComponentMappings(OriginalActor, NewActor, DuplicatedObjectMap);
+		AddAutoCreatedRuntimeSubObjectActorMappings(OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 
 		for (UActorComponent* OriginalComponent : OriginalComponents)
 		{
-			if (!IsValid(OriginalComponent))
+			if (ShouldDuplicateReferencedObject(OriginalComponent, OriginalActor, DuplicatedObjectMap) &&
+				!DuplicatedObjectMap.Contains(OriginalComponent))
 			{
-				continue;
-			}
-
-			UActorComponent* const* NewComponentPtr = NewComponentByName.Find(OriginalComponent->GetFName());
-			if (NewComponentPtr != nullptr && IsValid(*NewComponentPtr))
-			{
-				DuplicatedObjectMap.Add(OriginalComponent, *NewComponentPtr);
+				DuplicateReferencedObject(OriginalComponent, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 			}
 		}
 
+		DuplicateExplicitRuntimeSubObjectActors(OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
+
 		CopyRuntimeProperties(OriginalActor, NewActor, true, DuplicatedObjectMap);
-		DuplicateInstancedObjectProperties(OriginalActor, NewActor, DuplicatedObjectMap);
+		DuplicateInstancedObjectProperties(OriginalActor, NewActor, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 
 		for (UActorComponent* OriginalComponent : OriginalComponents)
 		{
@@ -362,11 +938,38 @@ namespace
 			UObject* const* NewComponentPtr = DuplicatedObjectMap.Find(OriginalComponent);
 			if (NewComponentPtr == nullptr || !IsValid(*NewComponentPtr))
 			{
+				UE_LOG(
+					LogDuplicateActorRuntime,
+					Warning,
+					TEXT("No duplicated component found for runtime copy. SourceActor=%s SourceComponent=%s Class=%s"),
+					*GetNameSafe(OriginalActor),
+					*GetNameSafe(OriginalComponent),
+					*GetNameSafe(OriginalComponent->GetClass()));
 				continue;
 			}
 
 			CopyRuntimeProperties(OriginalComponent, *NewComponentPtr, true, DuplicatedObjectMap);
-			DuplicateInstancedObjectProperties(OriginalComponent, *NewComponentPtr, DuplicatedObjectMap);
+			DuplicateInstancedObjectProperties(OriginalComponent, *NewComponentPtr, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
+		}
+
+		for (const TPair<const UObject*, UObject*>& DuplicatedObjectPair : DuplicatedObjectMap)
+		{
+			RemapObjectReferencesInObject(DuplicatedObjectPair.Value, DuplicatedObjectMap);
+		}
+
+		RestoreExplicitRuntimeSubObjectActorAttachments(DuplicatedActorPairs, DuplicatedObjectMap);
+
+		for (UActorComponent* OriginalComponent : OriginalComponents)
+		{
+			UObject* const* NewComponentPtr = DuplicatedObjectMap.Find(OriginalComponent);
+			UActorComponent* NewComponent = NewComponentPtr != nullptr ? Cast<UActorComponent>(*NewComponentPtr) : nullptr;
+			if (IsValid(OriginalComponent) &&
+				IsValid(NewComponent) &&
+				OriginalComponent->IsRegistered() &&
+				!NewComponent->IsRegistered())
+			{
+				NewComponent->RegisterComponent();
+			}
 		}
 	}
 
@@ -411,7 +1014,6 @@ AActor* UDuplicateActorRuntime::DuplicateActorRuntime(
 	}
 
 	FActorSpawnParameters SpawnParameters;
-	SpawnParameters.Template = OriginalActor;
 	SpawnParameters.OverrideLevel = OriginalActor->GetLevel();
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnParameters.bDeferConstruction = true;
