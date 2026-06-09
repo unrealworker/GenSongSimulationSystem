@@ -20,6 +20,7 @@ class GS_SIMULATIONSYSTEM_API IDuplicateActorCopyCompletedInterface
 	GENERATED_BODY()
 
 public:
+	//执行复制操作，完成复制时，新复制的对象调用
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "DuplicateActor")
 	void OnDuplicateActorCopyCompleted(AActor* OriginalActor);
 };
