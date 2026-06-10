@@ -100,6 +100,121 @@ namespace
 			PropertyName == TEXT("AttachSocketName");
 	}
 
+	static bool ContainsActorReferenceProperty(const FProperty* Property)
+	{
+		if (Property == nullptr)
+		{
+			return false;
+		}
+
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			const UClass* PropertyClass = ObjectProperty->PropertyClass;
+			return PropertyClass != nullptr && PropertyClass->IsChildOf(AActor::StaticClass());
+		}
+
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			return ContainsActorReferenceProperty(ArrayProperty->Inner);
+		}
+
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		{
+			return ContainsActorReferenceProperty(MapProperty->KeyProp) ||
+				ContainsActorReferenceProperty(MapProperty->ValueProp);
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			return ContainsActorReferenceProperty(SetProperty->ElementProp);
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			for (TFieldIterator<FProperty> ChildIt(StructProperty->Struct, EFieldIterationFlags::IncludeSuper); ChildIt; ++ChildIt)
+			{
+				if (ContainsActorReferenceProperty(*ChildIt))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	static bool ContainsActorReferenceValue(const FProperty* Property, const void* ValuePtr)
+	{
+		if (Property == nullptr || ValuePtr == nullptr)
+		{
+			return false;
+		}
+
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			UObject* ObjectValue = ObjectProperty->GetObjectPropertyValue(ValuePtr);
+			return ObjectValue != nullptr && ObjectValue->IsA<AActor>();
+		}
+
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			FScriptArrayHelper ArrayHelper(ArrayProperty, ValuePtr);
+			for (int32 Index = 0; Index < ArrayHelper.Num(); ++Index)
+			{
+				if (ContainsActorReferenceValue(ArrayProperty->Inner, ArrayHelper.GetRawPtr(Index)))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		{
+			FScriptMapHelper MapHelper(MapProperty, ValuePtr);
+			for (int32 Index = 0; Index < MapHelper.GetMaxIndex(); ++Index)
+			{
+				if (MapHelper.IsValidIndex(Index) &&
+					(ContainsActorReferenceValue(MapProperty->KeyProp, MapHelper.GetKeyPtr(Index)) ||
+						ContainsActorReferenceValue(MapProperty->ValueProp, MapHelper.GetValuePtr(Index))))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			FScriptSetHelper SetHelper(SetProperty, ValuePtr);
+			for (int32 Index = 0; Index < SetHelper.GetMaxIndex(); ++Index)
+			{
+				if (SetHelper.IsValidIndex(Index) &&
+					ContainsActorReferenceValue(SetProperty->ElementProp, SetHelper.GetElementPtr(Index)))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			for (TFieldIterator<FProperty> ChildIt(StructProperty->Struct, EFieldIterationFlags::IncludeSuper); ChildIt; ++ChildIt)
+			{
+				const FProperty* ChildProperty = *ChildIt;
+				if (ContainsActorReferenceValue(
+					ChildProperty,
+					ChildProperty->ContainerPtrToValuePtr<void>(ValuePtr)))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	static bool IsEngineBaseActorOrComponentProperty(const FProperty* Property);
 
 	static void RemapObjectReferencesInObject(
@@ -118,6 +233,7 @@ namespace
 				Property->IsA<FDelegateProperty>() ||
 				Property->IsA<FMulticastDelegateProperty>() ||
 				IsSceneAttachmentProperty(Property) ||
+				ContainsActorReferenceProperty(Property) ||
 				IsEngineBaseActorOrComponentProperty(Property))
 			{
 				continue;
@@ -183,7 +299,9 @@ namespace
 				continue;
 			}
 
-			if (IsSceneAttachmentProperty(Property))
+			if (IsSceneAttachmentProperty(Property) ||
+				ContainsActorReferenceProperty(Property) ||
+				ContainsActorReferenceValue(Property, Property->ContainerPtrToValuePtr<void>(SourceObject)))
 			{
 				continue;
 			}
@@ -244,9 +362,9 @@ namespace
 			return false;
 		}
 
-		if (const AActor* ReferencedActor = Cast<AActor>(ReferencedObject))
+		if (ReferencedObject->IsA<AActor>())
 		{
-			return DuplicatedObjectMap.Contains(ReferencedActor);
+			return false;
 		}
 
 		if (ReferencedObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_DefaultSubObject))
@@ -437,6 +555,11 @@ namespace
 		if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
 		{
 			UObject* SourceValue = ObjectProperty->GetObjectPropertyValue(SourceValuePtr);
+			if (SourceValue != nullptr && SourceValue->IsA<AActor>())
+			{
+				return;
+			}
+
 			if (ShouldDuplicateReferencedObject(SourceValue, SourceRoot, DuplicatedObjectMap))
 			{
 				UObject* NewValue = DuplicateReferencedObject(SourceValue, SourceRoot, TargetRoot, DuplicatedObjectMap, DuplicatedActorPairs);
@@ -558,6 +681,7 @@ namespace
 			FProperty* Property = *PropertyIt;
 			if (!ShouldCopyRuntimeProperty(Property) ||
 				IsSceneAttachmentProperty(Property) ||
+				ContainsActorReferenceProperty(Property) ||
 				IsEngineBaseActorOrComponentProperty(Property))
 			{
 				continue;
@@ -589,6 +713,11 @@ namespace
 		if (UObject** ExistingObject = DuplicatedObjectMap.Find(ReferencedObject))
 		{
 			return *ExistingObject;
+		}
+
+		if (ReferencedObject->IsA<AActor>())
+		{
+			return nullptr;
 		}
 
 		UObject* NewOwner = TargetRoot;
@@ -912,7 +1041,6 @@ namespace
 		DuplicatedObjectMap.Add(OriginalActor, NewActor);
 
 		AddActorComponentMappings(OriginalActor, NewActor, DuplicatedObjectMap);
-		AddAutoCreatedRuntimeSubObjectActorMappings(OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 
 		for (UActorComponent* OriginalComponent : OriginalComponents)
 		{
@@ -922,8 +1050,6 @@ namespace
 				DuplicateReferencedObject(OriginalComponent, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 			}
 		}
-
-		DuplicateExplicitRuntimeSubObjectActors(OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
 
 		CopyRuntimeProperties(OriginalActor, NewActor, true, DuplicatedObjectMap);
 		DuplicateInstancedObjectProperties(OriginalActor, NewActor, OriginalActor, NewActor, DuplicatedObjectMap, DuplicatedActorPairs);
