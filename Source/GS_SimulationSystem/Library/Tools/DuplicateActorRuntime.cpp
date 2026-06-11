@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "Conveyor/SWP_ConveyorTopologyComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "UObject/Class.h"
@@ -1121,6 +1122,24 @@ namespace
 		Actor->MarkComponentsRenderStateDirty();
 		Actor->ReregisterAllComponents();
 	}
+
+	static void RefreshDuplicatedConveyorTopology(AActor* NewActor)
+	{
+		if (!IsValid(NewActor))
+		{
+			return;
+		}
+
+		TArray<USWP_ConveyorTopologyComponent*> ConveyorComponents;
+		NewActor->GetComponents(ConveyorComponents);
+		for (USWP_ConveyorTopologyComponent* ConveyorComponent : ConveyorComponents)
+		{
+			if (IsValid(ConveyorComponent))
+			{
+				ConveyorComponent->MarkPointIdsDirtyAfterDuplicate();
+			}
+		}
+	}
 }
 
 AActor* UDuplicateActorRuntime::DuplicateActorRuntime(
@@ -1166,6 +1185,7 @@ AActor* UDuplicateActorRuntime::DuplicateActorRuntime(
 	DuplicateNestedRuntimeObjects(OriginalActor, NewActor);
 	NewActor->SetActorTransform(FinalTransform);
 	RefreshActorRenderState(NewActor);
+	RefreshDuplicatedConveyorTopology(NewActor);
 	if (NewActor->GetClass()->ImplementsInterface(UDuplicateActorCopyCompletedInterface::StaticClass()))
 	{
 		IDuplicateActorCopyCompletedInterface::Execute_OnDuplicateActorCopyCompleted(NewActor, OriginalActor);
