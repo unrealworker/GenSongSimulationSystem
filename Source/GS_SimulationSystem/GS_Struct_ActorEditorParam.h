@@ -73,6 +73,16 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SLStackerCraneEditorParamInfo : public FGSS_
 	float DefaultPackageRate = 0.5;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleNameAnima = "AnimationGroup";
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float MoveSpeed = 400.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float InPackageTime = 6.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float OutPackageTime = 6.;
+	
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	FName GroupTitleName1 = "DefaultGroupName";
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	bool EnableShelf_Shelf1Param = true;
