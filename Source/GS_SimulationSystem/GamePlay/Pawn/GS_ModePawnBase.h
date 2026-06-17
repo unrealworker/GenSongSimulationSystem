@@ -36,6 +36,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GS|Mode Pawn|Camera", meta = (AutoCreateRefTerm = "Actors", AdvancedDisplay = "bUseCustomYaw, CustomYaw"))
 	virtual bool FocusActors(const TArray<AActor*>& Actors, float ScreenRatio = 0.5f, float InterpSpeed = 10.0f, bool bForceTopDownView = false, bool bUseCustomYaw = false, EGSFocusYawDirection CustomYaw = EGSFocusYawDirection::X);
 
+	UFUNCTION(BlueprintCallable, Category = "GS|Mode Pawn|Camera")
+	bool SyncCameraViewFromModePawn(AGS_ModePawnBase* SourcePawn);
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -56,12 +59,18 @@ protected:
 	virtual float GetViewYaw() const;
 	virtual float GetViewSpringArmLength() const;
 	virtual void ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength);
+	virtual bool ApplyCameraViewForSeamlessSwitch(const FVector& CameraWorldLocation, const FRotator& CameraWorldRotation, float SourceSpringArmLength);
 	static float GetActorYawByFocusDirection(const AActor* Actor, EGSFocusYawDirection FocusYawDirection);
 	void StopFlyTo();
 	bool IsFlyToActive() const;
+	FVector CalculatePawnLocationForCameraView(const FVector& CameraWorldLocation, const FRotator& ViewRotation, float SpringArmLength) const;
+	void ResetSpringArmLagStateForCurrentView();
+	void DisableSpringArmLagForSeamlessSwitch();
+	bool IsSpringArmLagDisabledForSeamlessSwitch() const;
 
 private:
 	void UpdateFlyTo(float DeltaTime);
+	void RestoreSpringArmLagAfterSeamlessSwitch();
 
 	bool bIsFlyToActive;
 	FVector FlyToTargetLocation;
@@ -69,4 +78,8 @@ private:
 	float FlyToTargetYaw;
 	float FlyToTargetSpringArmLength;
 	float FlyToInterpSpeed;
+	bool bShouldRestoreSpringArmLagAfterSeamlessSwitch;
+	bool bSavedSpringArmCameraLag;
+	bool bSavedSpringArmCameraRotationLag;
+	int32 SeamlessSwitchLagDisableTicksRemaining;
 };

@@ -31,6 +31,10 @@ AGS_ModePawnBase::AGS_ModePawnBase()
 	FlyToTargetYaw = 0.0f;
 	FlyToTargetSpringArmLength = 1.0f;
 	FlyToInterpSpeed = 5.0f;
+	bShouldRestoreSpringArmLagAfterSeamlessSwitch = false;
+	bSavedSpringArmCameraLag = false;
+	bSavedSpringArmCameraRotationLag = false;
+	SeamlessSwitchLagDisableTicksRemaining = 0;
 }
 
 void AGS_ModePawnBase::BeginPlay()
@@ -41,6 +45,7 @@ void AGS_ModePawnBase::BeginPlay()
 void AGS_ModePawnBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	RestoreSpringArmLagAfterSeamlessSwitch();
 	UpdateFlyTo(DeltaTime);
 }
 
@@ -128,6 +133,24 @@ bool AGS_ModePawnBase::FocusActors(const TArray<AActor*>& Actors, float ScreenRa
 	return true;
 }
 
+bool AGS_ModePawnBase::SyncCameraViewFromModePawn(AGS_ModePawnBase* SourcePawn)
+{
+	if (!IsValid(SourcePawn) || !SourcePawn->Camera)
+	{
+		return false;
+	}
+
+	StopFlyTo();
+	const FVector CameraWorldLocation = SourcePawn->Camera->GetComponentLocation();
+	const FRotator CameraWorldRotation = SourcePawn->Camera->GetComponentRotation();
+	const bool bApplied = ApplyCameraViewForSeamlessSwitch(CameraWorldLocation, CameraWorldRotation, SourcePawn->GetViewSpringArmLength());
+	if (bApplied)
+	{
+		DisableSpringArmLagForSeamlessSwitch();
+	}
+	return bApplied;
+}
+
 FVector AGS_ModePawnBase::ClampFlyToLocation(const FVector& InLocation) const
 {
 	return InLocation;
@@ -174,6 +197,20 @@ void AGS_ModePawnBase::ApplyViewState(const FVector& WorldLocation, float Pitch,
 	}
 }
 
+bool AGS_ModePawnBase::ApplyCameraViewForSeamlessSwitch(const FVector& CameraWorldLocation, const FRotator& CameraWorldRotation, float SourceSpringArmLength)
+{
+	if (!SpringArm)
+	{
+		return false;
+	}
+
+	const float TargetSpringArmLength = ClampFlyToSpringArmLength(SourceSpringArmLength);
+	const FVector TargetPawnLocation = CalculatePawnLocationForCameraView(CameraWorldLocation, CameraWorldRotation, TargetSpringArmLength);
+	ApplyViewState(TargetPawnLocation, CameraWorldRotation.Pitch, CameraWorldRotation.Yaw, TargetSpringArmLength);
+	ResetSpringArmLagStateForCurrentView();
+	return true;
+}
+
 float AGS_ModePawnBase::GetActorYawByFocusDirection(const AActor* Actor, EGSFocusYawDirection FocusYawDirection)
 {
 	if (!IsValid(Actor))
@@ -209,6 +246,74 @@ void AGS_ModePawnBase::StopFlyTo()
 bool AGS_ModePawnBase::IsFlyToActive() const
 {
 	return bIsFlyToActive;
+}
+
+FVector AGS_ModePawnBase::CalculatePawnLocationForCameraView(const FVector& CameraWorldLocation, const FRotator& ViewRotation, float SpringArmLength) const
+{
+	if (!SpringArm)
+	{
+		return CameraWorldLocation;
+	}
+
+	const FVector ArmOffset = SpringArm->TargetOffset + FRotationMatrix(ViewRotation).TransformVector(FVector(-SpringArmLength, 0.0f, 0.0f) + SpringArm->SocketOffset);
+	return CameraWorldLocation - ArmOffset;
+}
+
+void AGS_ModePawnBase::ResetSpringArmLagStateForCurrentView()
+{
+	if (!SpringArm)
+	{
+		return;
+	}
+
+	const FVector ArmOrigin = SpringArm->GetComponentLocation() + SpringArm->TargetOffset;
+	SpringArm->PreviousArmOrigin = ArmOrigin;
+	SpringArm->PreviousDesiredLoc = ArmOrigin;
+	SpringArm->PreviousDesiredRot = SpringArm->GetTargetRotation();
+}
+
+void AGS_ModePawnBase::DisableSpringArmLagForSeamlessSwitch()
+{
+	if (!SpringArm)
+	{
+		return;
+	}
+
+	if (!bShouldRestoreSpringArmLagAfterSeamlessSwitch)
+	{
+		bSavedSpringArmCameraLag = SpringArm->bEnableCameraLag;
+		bSavedSpringArmCameraRotationLag = SpringArm->bEnableCameraRotationLag;
+	}
+	SpringArm->bEnableCameraLag = false;
+	SpringArm->bEnableCameraRotationLag = false;
+	bShouldRestoreSpringArmLagAfterSeamlessSwitch = true;
+	SeamlessSwitchLagDisableTicksRemaining = 2;
+	ResetSpringArmLagStateForCurrentView();
+}
+
+bool AGS_ModePawnBase::IsSpringArmLagDisabledForSeamlessSwitch() const
+{
+	return bShouldRestoreSpringArmLagAfterSeamlessSwitch;
+}
+
+void AGS_ModePawnBase::RestoreSpringArmLagAfterSeamlessSwitch()
+{
+	if (!bShouldRestoreSpringArmLagAfterSeamlessSwitch || !SpringArm)
+	{
+		return;
+	}
+
+	if (SeamlessSwitchLagDisableTicksRemaining > 0)
+	{
+		--SeamlessSwitchLagDisableTicksRemaining;
+		ResetSpringArmLagStateForCurrentView();
+		return;
+	}
+
+	bShouldRestoreSpringArmLagAfterSeamlessSwitch = false;
+	ResetSpringArmLagStateForCurrentView();
+	SpringArm->bEnableCameraLag = bSavedSpringArmCameraLag;
+	SpringArm->bEnableCameraRotationLag = bSavedSpringArmCameraRotationLag;
 }
 
 void AGS_ModePawnBase::UpdateFlyTo(float DeltaTime)

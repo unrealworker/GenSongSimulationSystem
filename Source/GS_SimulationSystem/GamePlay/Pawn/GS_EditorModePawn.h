@@ -51,6 +51,7 @@ protected:
 	virtual float ClampFlyToSpringArmLength(float InSpringArmLength) const override;
 	virtual float GetViewSpringArmLength() const override;
 	virtual void ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength) override;
+	virtual bool ApplyCameraViewForSeamlessSwitch(const FVector& CameraWorldLocation, const FRotator& CameraWorldRotation, float SourceSpringArmLength) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GS|Editor Mode Pawn|Movement", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float MoveSpeed;

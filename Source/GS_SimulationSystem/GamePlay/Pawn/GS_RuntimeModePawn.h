@@ -96,6 +96,7 @@ protected:
 	virtual float GetViewYaw() const override;
 	virtual float GetViewSpringArmLength() const override;
 	virtual void ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength) override;
+	virtual bool ApplyCameraViewForSeamlessSwitch(const FVector& CameraWorldLocation, const FRotator& CameraWorldRotation, float SourceSpringArmLength) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GS|Runtime Pawn|Input")
 	bool bEnableMouseControl;

@@ -220,6 +220,35 @@ void AGS_RuntimeModePawn::ApplyViewState(const FVector& WorldLocation, float Pit
 	ApplyRuntimeConfigToComponents();
 }
 
+bool AGS_RuntimeModePawn::ApplyCameraViewForSeamlessSwitch(const FVector& CameraWorldLocation, const FRotator& CameraWorldRotation, float SourceSpringArmLength)
+{
+	if (!SpringArm)
+	{
+		return false;
+	}
+
+	const float TargetPitch = ClampFlyToPitch(CameraWorldRotation.Pitch);
+	const float TargetYaw = CameraWorldRotation.Yaw;
+	const FRotator TargetViewRotation(TargetPitch, TargetYaw, 0.0f);
+	const FVector FixedOffsetWorld = SpringArm->TargetOffset + FRotationMatrix(TargetViewRotation).TransformVector(SpringArm->SocketOffset);
+	const FVector ViewBackward = FRotationMatrix(TargetViewRotation).TransformVector(FVector(-1.0f, 0.0f, 0.0f));
+	const float CurrentPawnZ = RuntimeConfig.CurrentWorldLocation.Z;
+	const float DeltaZPerArmLength = ViewBackward.Z;
+
+	float DesiredSpringArmLength = SourceSpringArmLength;
+	if (FMath::Abs(DeltaZPerArmLength) > KINDA_SMALL_NUMBER)
+	{
+		DesiredSpringArmLength = (CameraWorldLocation.Z - CurrentPawnZ - FixedOffsetWorld.Z) / DeltaZPerArmLength;
+	}
+
+	DesiredSpringArmLength = ClampFlyToSpringArmLength(DesiredSpringArmLength);
+	FVector TargetPawnLocation = CameraWorldLocation - FixedOffsetWorld - ViewBackward * DesiredSpringArmLength;
+	TargetPawnLocation.Z = CurrentPawnZ;
+	ApplyViewState(TargetPawnLocation, TargetPitch, TargetYaw, DesiredSpringArmLength);
+	ResetSpringArmLagStateForCurrentView();
+	return true;
+}
+
 void AGS_RuntimeModePawn::UpdateMouseControl(float DeltaTime)
 {
 	if (!bEnableMouseControl)
@@ -627,7 +656,7 @@ void AGS_RuntimeModePawn::ApplyRuntimeConfigToComponents()
 	{
 		SpringArm->TargetArmLength = RuntimeConfig.CurrentSpringArmLength;
 		SpringArm->bDoCollisionTest = false;
-		const bool bEnableSpringArmLag = RuntimeConfig.bEnableSpringArmLag && MoveMode != EGS_RuntimeModePawnMoveMode::GrabScreen && !bIsGrabPanning;
+		const bool bEnableSpringArmLag = RuntimeConfig.bEnableSpringArmLag && MoveMode != EGS_RuntimeModePawnMoveMode::GrabScreen && !bIsGrabPanning && !IsSpringArmLagDisabledForSeamlessSwitch();
 		const bool bSpringArmLagChanged = SpringArm->bEnableCameraLag != bEnableSpringArmLag || SpringArm->bEnableCameraRotationLag != bEnableSpringArmLag;
 		SpringArm->SetRelativeRotation(FRotator(RuntimeConfig.CurrentPitch, 0.0f, 0.0f));
 		if (bSpringArmLagChanged)

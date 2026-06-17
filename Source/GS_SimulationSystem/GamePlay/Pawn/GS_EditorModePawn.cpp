@@ -235,6 +235,12 @@ void AGS_EditorModePawn::ApplyViewState(const FVector& WorldLocation, float Pitc
 	}
 }
 
+bool AGS_EditorModePawn::ApplyCameraViewForSeamlessSwitch(const FVector& CameraWorldLocation, const FRotator& CameraWorldRotation, float SourceSpringArmLength)
+{
+	bIsFocusInterpolating = false;
+	return Super::ApplyCameraViewForSeamlessSwitch(CameraWorldLocation, CameraWorldRotation, SourceSpringArmLength);
+}
+
 bool AGS_EditorModePawn::TryCalculateFocusTarget(const TArray<AActor*>& Actors, float PaddingScale, bool bForceTopDownView, bool bUseCustomYaw, EGSFocusYawDirection CustomYaw, FVector& OutTargetPawnLocation, FRotator& OutTargetSpringArmRotation) const
 {
 	if (!SpringArm || !Camera)
