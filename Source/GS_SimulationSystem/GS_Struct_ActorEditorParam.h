@@ -102,3 +102,24 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SLStackerCraneEditorParamInfo : public FGSS_
 	FGSS_SCShelfEditorParamInfo Shelf4Param;
 	
 };
+
+/*物料生成器——自定义AGV取货区参数结构
+ *配合自定义取货区域组件使用，组件上不止一个取货点
+ *遍历范围内所有取货区域组件，找到最近的取货点（SWP类型+Code），在此生成特效或这，通过这个信息回传“已经取走物料”信号。
+ */
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_PG_AGVPickupArea_ParamInfo : public FGSS_EditorParamBaseInfo
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Length = 100.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Width = 100.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Height = 150.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FString BindActorName_ReadOnly = "";
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FString BindCode_ReadOnly = "";
+};
