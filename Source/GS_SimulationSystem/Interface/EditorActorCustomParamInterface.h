@@ -7,6 +7,7 @@
 #include "UObject/Interface.h"
 #include "EditorActorCustomParamInterface.generated.h"
 
+class AConveyorBase;
 class UEditorActorParamComponent;
 
 UINTERFACE(BlueprintType)
@@ -32,5 +33,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorUIEditorParam")
 	void UpdateEditorActorUIEditorParam(const TArray<FGSS_StructPropertyInfo>& Param);
+	
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorShowMode", meta = (ForceAsFunction))
+	void EnterEditorMode();
+	
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActorShowMode", meta = (ForceAsFunction))
+	void EnterRuntimeMode();
+	//移动时，刷新位置改变了的输送线组网
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "ConveyorLineNetwork")
+	TArray<USWP_ConveyorTopologyComponent*> RefreshConveyorNetworkWhileMoving(bool& bNeedRefresh);
 	
 };
