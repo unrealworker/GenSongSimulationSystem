@@ -99,6 +99,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	bool CancelPackageTask(int32 TaskKey);
 
+	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
+	void ClearPackageTasks();
+
 	// 找到具有相同运输包裹数量的第一项任务。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
 	bool MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, FPackageTransportTask& OutTask) const;

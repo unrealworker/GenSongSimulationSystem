@@ -55,7 +55,10 @@ TMap<FString, FString> UEditorActorParamComponent::InitCustomParam(TMap<FString,
 {
 	for (auto& Key : InCustomParam)
 	{
-		CustomParam.Add(Key.Key, Key.Value);
+		if (!Key.Value.IsEmpty())
+		{
+			CustomParam.Add(Key.Key, Key.Value);
+		}
 	}
 	return CustomParam;
 }

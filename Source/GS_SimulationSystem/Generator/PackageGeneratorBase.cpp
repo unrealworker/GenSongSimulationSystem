@@ -205,6 +205,18 @@ bool APackageGeneratorBase::CancelPackageTask(int32 TaskKey)
 	return true;
 }
 
+void APackageGeneratorBase::ClearPackageTasks()
+{
+	const int32 PreviousTaskNumber = PackageTaskPool.Num();
+	if (PreviousTaskNumber > 0)
+	{
+		ExpectantPackageNumber = FMath::Clamp(ExpectantPackageNumber + GetTotalTaskTransportPackageNumber(), 0, NowPackageNumber);
+		PackageTaskPool.Empty();
+	}
+
+	OnPackageTaskNumberChanged.Broadcast(PreviousTaskNumber, PackageTaskPool.Num());
+}
+
 bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, FPackageTransportTask& OutTask) const
 {
 	if (TransportPackageNumber <= 0)

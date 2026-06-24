@@ -46,6 +46,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
 	bool ConfirmGenerateTask(int32 TaskID);
 
+	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
+	void ClearAllTasks();
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
 	float GenerateIntervalSeconds = 5.0f;
 

@@ -102,6 +102,21 @@ bool ATaskGeneratorBase::ConfirmGenerateTask(int32 TaskID)
 	return true;
 }
 
+void ATaskGeneratorBase::ClearAllTasks()
+{
+	WaitingTaskPool.Empty();
+	WaitingTaskPackageGenerators.Empty();
+
+	RefreshPackageGenerators();
+	for (APackageGeneratorBase* PackageGenerator : PackageGenerators)
+	{
+		if (IsValid(PackageGenerator))
+		{
+			PackageGenerator->ClearPackageTasks();
+		}
+	}
+}
+
 void ATaskGeneratorBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Stop();
