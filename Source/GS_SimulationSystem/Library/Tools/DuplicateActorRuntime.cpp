@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "Conveyor/SWP_ConveyorConnectionSubsystem.h"
 #include "Conveyor/SWP_ConveyorTopologyComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -1086,6 +1087,14 @@ namespace
 
 		RestoreExplicitRuntimeSubObjectActorAttachments(DuplicatedActorPairs, DuplicatedObjectMap);
 
+		for (const TPair<const UObject*, UObject*>& DuplicatedObjectPair : DuplicatedObjectMap)
+		{
+			if (USWP_ConveyorTopologyComponent* ConveyorComponent = Cast<USWP_ConveyorTopologyComponent>(DuplicatedObjectPair.Value))
+			{
+				ConveyorComponent->MarkPointIdsDirtyAfterDuplicate();
+			}
+		}
+
 		for (UActorComponent* OriginalComponent : OriginalComponents)
 		{
 			UObject* const* NewComponentPtr = DuplicatedObjectMap.Find(OriginalComponent);
@@ -1130,13 +1139,26 @@ namespace
 			return;
 		}
 
+		USWP_ConveyorConnectionSubsystem* ConnectionSubsystem = nullptr;
+		if (UWorld* World = NewActor->GetWorld())
+		{
+			ConnectionSubsystem = World->GetSubsystem<USWP_ConveyorConnectionSubsystem>();
+		}
+
 		TArray<USWP_ConveyorTopologyComponent*> ConveyorComponents;
 		NewActor->GetComponents(ConveyorComponents);
 		for (USWP_ConveyorTopologyComponent* ConveyorComponent : ConveyorComponents)
 		{
 			if (IsValid(ConveyorComponent))
 			{
-				ConveyorComponent->MarkPointIdsDirtyAfterDuplicate();
+				if (ConnectionSubsystem)
+				{
+					ConnectionSubsystem->RefreshDuplicatedConveyorTopology(ConveyorComponent);
+				}
+				else
+				{
+					ConveyorComponent->MarkPointIdsDirtyAfterDuplicate();
+				}
 			}
 		}
 	}
@@ -1185,10 +1207,10 @@ AActor* UDuplicateActorRuntime::DuplicateActorRuntime(
 	DuplicateNestedRuntimeObjects(OriginalActor, NewActor);
 	NewActor->SetActorTransform(FinalTransform);
 	RefreshActorRenderState(NewActor);
-	RefreshDuplicatedConveyorTopology(NewActor);
 	if (NewActor->GetClass()->ImplementsInterface(UDuplicateActorCopyCompletedInterface::StaticClass()))
 	{
 		IDuplicateActorCopyCompletedInterface::Execute_OnDuplicateActorCopyCompleted(NewActor, OriginalActor);
 	}
+	RefreshDuplicatedConveyorTopology(NewActor);
 	return NewActor;
 }
