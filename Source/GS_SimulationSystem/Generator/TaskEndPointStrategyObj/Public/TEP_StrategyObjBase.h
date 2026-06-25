@@ -6,7 +6,7 @@
 #include "UObject/Object.h"
 #include "TEP_StrategyObjBase.generated.h"
 
-class ATaskEndPointBase;
+class AActor;
 
 UCLASS(Abstract, BlueprintType)
 class GS_SIMULATIONSYSTEM_API UTEP_StrategyObjBase : public UObject
@@ -15,9 +15,9 @@ class GS_SIMULATIONSYSTEM_API UTEP_StrategyObjBase : public UObject
 
 public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="TaskEndPointStrategy")
-	int32 GetTaskEndPoint(const TArray<ATaskEndPointBase*>& TaskEndPoints);
-	virtual int32 GetTaskEndPoint_Implementation(const TArray<ATaskEndPointBase*>& TaskEndPoints);
+	int32 GetTaskEndPoint(const TArray<AActor*>& TaskEndPoints);
+	virtual int32 GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints);
 
 protected:
-	bool TryParseTaskEndPoint(const ATaskEndPointBase* TaskEndPoint, int32& OutEndPoint) const;
+	bool TryParseTaskEndPoint(const AActor* TaskEndPoint, int32& OutEndPoint) const;
 };

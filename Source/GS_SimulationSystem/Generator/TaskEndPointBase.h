@@ -4,13 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "../Interface/EditorActorCustomParamInterface.h"
+#include "../Interface/TaskEndPointProviderInterface.h"
 #include "GameFramework/Actor.h"
 #include "TaskEndPointBase.generated.h"
 
 class UEditorActorParamComponent;
 
 UCLASS()
-class GS_SIMULATIONSYSTEM_API ATaskEndPointBase : public AActor, public IEditorActorCustomParamInterface
+class GS_SIMULATIONSYSTEM_API ATaskEndPointBase : public AActor, public IEditorActorCustomParamInterface, public ITaskEndPointProviderInterface
 {
 	GENERATED_BODY()
 
@@ -20,6 +21,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "TaskEndPoint")
 	FString GetEndPoint() const;
+
+	virtual FString GetTaskEndPointValue() const override;
 
 	virtual TMap<FString, FString> GetEditorActorCustomParam_Implementation() override;
 

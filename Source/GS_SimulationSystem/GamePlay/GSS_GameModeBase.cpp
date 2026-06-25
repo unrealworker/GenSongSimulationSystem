@@ -2,6 +2,10 @@
 
 #include "GSS_GameModeBase.h"
 
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
+#include "../Interface/FlowStateReceiverInterface.h"
+
 AGSS_GameModeBase::AGSS_GameModeBase()
 {
 	LanguageComponent = CreateDefaultSubobject<ULanguageComponent>(TEXT("LanguageComponent"));
@@ -42,4 +46,32 @@ void AGSS_GameModeBase::SetTimeFactor(float NewTimeFactor)
 	TimeFactor = FMath::Clamp(NewTimeFactor,0.1,5);
 }
 
+void AGSS_GameModeBase::SetFlowState(EGSS_FlowState NewFlowState)
+{
+	if (FlowState == NewFlowState)
+	{
+		return;
+	}
 
+	FlowState = NewFlowState;
+	OnFlowStateChanged.Broadcast(FlowState);
+	NotifyFlowStateReceivers(FlowState);
+}
+
+void AGSS_GameModeBase::NotifyFlowStateReceivers(EGSS_FlowState NewFlowState)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (IsValid(Actor) && Actor->GetClass()->ImplementsInterface(UFlowStateReceiverInterface::StaticClass()))
+		{
+			IFlowStateReceiverInterface::Execute_ReceiveFlowStateChanged(Actor, NewFlowState);
+		}
+	}
+}

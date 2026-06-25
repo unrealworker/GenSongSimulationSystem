@@ -3,9 +3,7 @@
 
 #include "../Public/TEP_OrderStrategyObj.h"
 
-#include "../../TaskEndPointBase.h"
-
-int32 UTEP_OrderStrategyObj::GetTaskEndPoint_Implementation(const TArray<ATaskEndPointBase*>& TaskEndPoints)
+int32 UTEP_OrderStrategyObj::GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints)
 {
 	if (TaskEndPoints.IsEmpty())
 	{

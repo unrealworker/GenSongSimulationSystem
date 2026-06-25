@@ -21,6 +21,11 @@ FString ATaskEndPointBase::GetEndPoint() const
 	return EditorActorParamComponent ? EditorActorParamComponent->GetCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint, IsValid) : FString();
 }
 
+FString ATaskEndPointBase::GetTaskEndPointValue() const
+{
+	return GetEndPoint();
+}
+
 TMap<FString, FString> ATaskEndPointBase::GetEditorActorCustomParam_Implementation()
 {
 	TMap<FString, FString> CustomParam;
@@ -40,4 +45,3 @@ void ATaskEndPointBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 }
-

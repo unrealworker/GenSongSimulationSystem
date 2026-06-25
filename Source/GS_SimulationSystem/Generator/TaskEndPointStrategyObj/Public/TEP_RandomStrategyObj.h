@@ -12,5 +12,5 @@ class GS_SIMULATIONSYSTEM_API UTEP_RandomStrategyObj : public UTEP_StrategyObjBa
 	GENERATED_BODY()
 
 public:
-	virtual int32 GetTaskEndPoint_Implementation(const TArray<ATaskEndPointBase*>& TaskEndPoints) override;
+	virtual int32 GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints) override;
 };

@@ -3,19 +3,21 @@
 
 #include "../Public/TEP_StrategyObjBase.h"
 
-#include "../../TaskEndPointBase.h"
+#include "GameFramework/Actor.h"
+#include "../../../Interface/TaskEndPointProviderInterface.h"
 
-int32 UTEP_StrategyObjBase::GetTaskEndPoint_Implementation(const TArray<ATaskEndPointBase*>& TaskEndPoints)
+int32 UTEP_StrategyObjBase::GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints)
 {
 	return 0;
 }
 
-bool UTEP_StrategyObjBase::TryParseTaskEndPoint(const ATaskEndPointBase* TaskEndPoint, int32& OutEndPoint) const
+bool UTEP_StrategyObjBase::TryParseTaskEndPoint(const AActor* TaskEndPoint, int32& OutEndPoint) const
 {
-	if (!IsValid(TaskEndPoint))
+	if (!IsValid(TaskEndPoint) || !TaskEndPoint->GetClass()->ImplementsInterface(UTaskEndPointProviderInterface::StaticClass()))
 	{
 		return false;
 	}
 
-	return LexTryParseString(OutEndPoint, *TaskEndPoint->GetEndPoint());
+	const ITaskEndPointProviderInterface* TaskEndPointProvider = Cast<ITaskEndPointProviderInterface>(TaskEndPoint);
+	return TaskEndPointProvider && LexTryParseString(OutEndPoint, *TaskEndPointProvider->GetTaskEndPointValue());
 }

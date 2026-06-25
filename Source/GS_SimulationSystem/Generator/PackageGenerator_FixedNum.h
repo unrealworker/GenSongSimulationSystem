@@ -43,6 +43,8 @@ protected:
 	virtual void HandleTimeDilationScaleChanged() override;
 	// Actor 销毁前清理所有运行中的定时器。
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void RefreshGeneratorTimers();
+	void ClearGeneratorTimers();
 
 private:
 	// 根据是否为空货状态，开启或关闭完成事件定时器。
