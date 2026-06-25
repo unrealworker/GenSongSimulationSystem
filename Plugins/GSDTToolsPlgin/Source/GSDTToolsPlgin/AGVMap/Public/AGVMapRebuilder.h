@@ -27,16 +27,16 @@ struct FAGVMapCoordinateSystem
 class GSDTTOOLSPLGIN_API FAGVMapRebuilder
 {
 public:
-	/** Build point instance transforms for the selected map codes. */
+	/** Build point instance transforms for the selected map codes, grouped by node category. */
 	static bool BuildPointTransforms(
 		const FCompleteMapData& MapData,
 		const TArray<int32>& AllowedMapCodes,
 		float ScaleX,
 		float ScaleY,
-		float PointScale,
+		const struct FAGVMapGenerateConfig& GenerateConfig,
 		const FAGVMapCoordinateSystem& CoordinateSystem,
-		TArray<FTransform>& OutTransforms,
-		TArray<int64>& OutPointCodesByInstanceIndex,
+		TMap<int32, TArray<FTransform>>& OutTransformsByCategory,
+		TMap<int32, TArray<int64>>& OutPointCodesByCategory,
 		FString& OutError);
 
 	/** Build the generated node-code to world-location index. */

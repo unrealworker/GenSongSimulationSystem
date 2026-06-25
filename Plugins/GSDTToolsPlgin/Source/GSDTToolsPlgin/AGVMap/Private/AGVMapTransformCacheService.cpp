@@ -92,12 +92,15 @@ namespace
 		return false;
 	}
 
-	FBox BuildTransformBounds(const TArray<FTransform>& PointTransforms, const TArray<FTransform>& RoadTransforms)
+	FBox BuildTransformBounds(const TMap<int32, TArray<FTransform>>& PointTransformsByCategory, const TArray<FTransform>& RoadTransforms)
 	{
 		FBox Bounds(ForceInit);
-		for (const FTransform& Transform : PointTransforms)
+		for (const auto& Pair : PointTransformsByCategory)
 		{
-			Bounds += Transform.GetLocation();
+			for (const FTransform& Transform : Pair.Value)
+			{
+				Bounds += Transform.GetLocation();
+			}
 		}
 		for (const FTransform& Transform : RoadTransforms)
 		{
@@ -143,11 +146,11 @@ bool FAGVMapTransformCacheService::GetOrBuildTransforms(
 			{
 				(*CachedTransforms)->CoordinateSystem = ResolvedCoordinateSystem;
 				(*CachedTransforms)->MapCodes = MapCodes;
-				(*CachedTransforms)->Bounds = BuildTransformBounds((*CachedTransforms)->PointTransforms, (*CachedTransforms)->RoadTransforms);
+				(*CachedTransforms)->Bounds = BuildTransformBounds((*CachedTransforms)->PointTransformsByCategory, (*CachedTransforms)->RoadTransforms);
 				OutBuiltTransforms = *CachedTransforms;
 				bOutCacheHit = true;
 				UE_LOG(LogTemp, Log, TEXT("AGVMap transform cache hit bounds rebuilt: Points=%d Roads=%d BoundsValid=%d Min=(%.3f, %.3f, %.3f) Max=(%.3f, %.3f, %.3f)"),
-					(*CachedTransforms)->PointTransforms.Num(),
+					(*CachedTransforms)->PointTransformsByCategory.Num(),
 					(*CachedTransforms)->RoadTransforms.Num(),
 					(*CachedTransforms)->Bounds.IsValid,
 					(*CachedTransforms)->Bounds.Min.X, (*CachedTransforms)->Bounds.Min.Y, (*CachedTransforms)->Bounds.Min.Z,
@@ -164,10 +167,10 @@ bool FAGVMapTransformCacheService::GetOrBuildTransforms(
 			MapCodes,
 			GenerateConfig.ScaleX,
 			GenerateConfig.ScaleY,
-			GenerateConfig.PointScale,
+			GenerateConfig,
 			ResolvedCoordinateSystem,
-			NewTransforms->PointTransforms,
-			NewTransforms->PointCodesByInstanceIndex,
+			NewTransforms->PointTransformsByCategory,
+			NewTransforms->PointCodesByCategory,
 			OutError))
 	{
 		return false;
@@ -202,9 +205,9 @@ bool FAGVMapTransformCacheService::GetOrBuildTransforms(
 	NewTransforms->NodeWorldLocationByCode = PointLocationByCode;
 	NewTransforms->CoordinateSystem = ResolvedCoordinateSystem;
 	NewTransforms->MapCodes = MapCodes;
-	NewTransforms->Bounds = BuildTransformBounds(NewTransforms->PointTransforms, NewTransforms->RoadTransforms);
+	NewTransforms->Bounds = BuildTransformBounds(NewTransforms->PointTransformsByCategory, NewTransforms->RoadTransforms);
 	UE_LOG(LogTemp, Log, TEXT("AGVMap transform cache miss bounds built: Points=%d Roads=%d BoundsValid=%d Min=(%.3f, %.3f, %.3f) Max=(%.3f, %.3f, %.3f)"),
-		NewTransforms->PointTransforms.Num(),
+		NewTransforms->PointTransformsByCategory.Num(),
 		NewTransforms->RoadTransforms.Num(),
 		NewTransforms->Bounds.IsValid,
 		NewTransforms->Bounds.Min.X, NewTransforms->Bounds.Min.Y, NewTransforms->Bounds.Min.Z,
@@ -233,7 +236,7 @@ FString FAGVMapTransformCacheService::BuildCacheKey(
 	const FAGVMapCoordinateSystem& CoordinateSystem)
 {
 	return FString::Printf(
-		TEXT("%s|%lld|codes=%s|sx=%.6f|sy=%.6f|ps=%.6f|rs=%.6f|mapOrigin=%.6f,%.6f|origin=%s|x=%s|y=%s|z=%s"),
+		TEXT("%s|%lld|codes=%s|sx=%.6f|sy=%.6f|ps=%.6f|rs=%.6f|mapOrigin=%.6f,%.6f|origin=%s|x=%s|y=%s|z=%s|cat=elv_s%.1f_m%d_c%d_cgo_s%.1f_m%d_c%d_cch_s%.1f_m%d_c%d_chg_s%.1f_m%d_c%d"),
 		*NormalizedMapPath,
 		FileTimestamp.GetTicks(),
 		*FormatMapCodeKey(MapCodes),
@@ -246,5 +249,9 @@ FString FAGVMapTransformCacheService::BuildCacheKey(
 		*CoordinateSystem.Origin.ToString(),
 		*CoordinateSystem.XAxis.ToString(),
 		*CoordinateSystem.YAxis.ToString(),
-		*CoordinateSystem.ZAxis.ToString());
+		*CoordinateSystem.ZAxis.ToString(),
+		GenerateConfig.ElevatorPoint.Scale, GenerateConfig.ElevatorPoint.Material != nullptr, GenerateConfig.ElevatorPoint.bEnableCollision,
+		GenerateConfig.CargoPoint.Scale, GenerateConfig.CargoPoint.Material != nullptr, GenerateConfig.CargoPoint.bEnableCollision,
+		GenerateConfig.CachePoint.Scale, GenerateConfig.CachePoint.Material != nullptr, GenerateConfig.CachePoint.bEnableCollision,
+		GenerateConfig.ChargerPoint.Scale, GenerateConfig.ChargerPoint.Material != nullptr, GenerateConfig.ChargerPoint.bEnableCollision);
 }

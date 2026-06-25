@@ -3,13 +3,14 @@
 #include "CoreMinimal.h"
 
 class AGVMapActorBase;
+class UHierarchicalInstancedStaticMeshComponent;
 class UMaterialInterface;
 
 class GSDTTOOLSPLGIN_API FAGVMapRenderer
 {
 public:
 	static bool ApplyPointInstances(
-		AGVMapActorBase* TargetActor,
+		UHierarchicalInstancedStaticMeshComponent* TargetHISM,
 		const TArray<FTransform>& InstanceTransforms,
 		UMaterialInterface* PointMaterial,
 		int32& OutSpawnedCount,
@@ -23,7 +24,7 @@ public:
 		FString& OutError);
 
 	static bool PreparePointInstances(
-		AGVMapActorBase* TargetActor,
+		UHierarchicalInstancedStaticMeshComponent* TargetHISM,
 		UMaterialInterface* PointMaterial,
 		bool bEnablePointCollision,
 		FString& OutError);

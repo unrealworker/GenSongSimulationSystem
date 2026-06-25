@@ -9,8 +9,8 @@ struct FCompleteMapData;
 
 struct FAGVMapBuiltMapTransforms
 {
-	/** 已构建的点实例 Transform 缓存。 */
-	TArray<FTransform> PointTransforms;
+	/** 已构建的点实例 Transform 缓存，按 category 分桶。 */
+	TMap<int32, TArray<FTransform>> PointTransformsByCategory;
 
 	/** 已构建的道路实例 Transform 缓存。 */
 	TArray<FTransform> RoadTransforms;
@@ -21,8 +21,8 @@ struct FAGVMapBuiltMapTransforms
 	/** 点 code 到世界坐标的查询表。 */
 	TMap<int64, FVector> NodeWorldLocationByCode;
 
-	/** HISM_Point 实例索引到点 code 的查询表。 */
-	TArray<int64> PointCodesByInstanceIndex;
+	/** 按 category 分桶的点实例索引到点 code 的查询表。 */
+	TMap<int32, TArray<int64>> PointCodesByCategory;
 
 	/** 构建 Transform 时使用的坐标系。 */
 	FAGVMapCoordinateSystem CoordinateSystem;

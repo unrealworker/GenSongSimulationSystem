@@ -40,18 +40,18 @@ namespace
 }
 
 bool FAGVMapRenderer::ApplyPointInstances(
-	AGVMapActorBase* TargetActor,
+	UHierarchicalInstancedStaticMeshComponent* TargetHISM,
 	const TArray<FTransform>& InstanceTransforms,
 	UMaterialInterface* PointMaterial,
 	int32& OutSpawnedCount,
 	FString& OutError)
 {
-	if (!PreparePointInstances(TargetActor, PointMaterial, TargetActor ? TargetActor->GenerateConfig.bEnablePointCollision : false, OutError))
+	if (!PreparePointInstances(TargetHISM, PointMaterial, true, OutError))
 	{
 		return false;
 	}
 
-	TargetActor->HISM_Point->AddInstances(InstanceTransforms, false, true, false);
+	TargetHISM->AddInstances(InstanceTransforms, false, true, false);
 	OutSpawnedCount = InstanceTransforms.Num();
 	return true;
 }
@@ -74,13 +74,13 @@ bool FAGVMapRenderer::ApplyRoadInstances(
 }
 
 bool FAGVMapRenderer::PreparePointInstances(
-	AGVMapActorBase* TargetActor,
+	UHierarchicalInstancedStaticMeshComponent* TargetHISM,
 	UMaterialInterface* PointMaterial,
 	bool bEnablePointCollision,
 	FString& OutError)
 {
 	return PrepareHISMComponent(
-		TargetActor ? TargetActor->HISM_Point : nullptr,
+		TargetHISM,
 		PointMaterial,
 		TEXT("HISM_Point"),
 		bEnablePointCollision ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision,

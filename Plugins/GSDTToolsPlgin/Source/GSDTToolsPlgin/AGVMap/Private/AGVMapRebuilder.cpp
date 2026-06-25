@@ -1,5 +1,6 @@
 #include "AGVMapRebuilder.h"
 
+#include "AGVMapActorBase.h"
 #include "AGVMapBlueprintLibrary.h"
 
 namespace
@@ -103,14 +104,14 @@ bool FAGVMapRebuilder::BuildPointTransforms(
 	const TArray<int32>& AllowedMapCodes,
 	float ScaleX,
 	float ScaleY,
-	float PointScale,
+	const FAGVMapGenerateConfig& GenerateConfig,
 	const FAGVMapCoordinateSystem& CoordinateSystem,
-	TArray<FTransform>& OutTransforms,
-	TArray<int64>& OutPointCodesByInstanceIndex,
+	TMap<int32, TArray<FTransform>>& OutTransformsByCategory,
+	TMap<int32, TArray<int64>>& OutPointCodesByCategory,
 	FString& OutError)
 {
-	OutTransforms.Reset();
-	OutPointCodesByInstanceIndex.Reset();
+	OutTransformsByCategory.Reset();
+	OutPointCodesByCategory.Reset();
 
 	TArray<const FMapData*> SelectedMaps;
 	for (const FMapData& Map : MapData.maps)
@@ -137,16 +138,26 @@ bool FAGVMapRebuilder::BuildPointTransforms(
 		OutError = TEXT("Matched maps do not contain any nodes.");
 		return false;
 	}
-	OutTransforms.Reserve(TotalNodes);
-	OutPointCodesByInstanceIndex.Reserve(TotalNodes);
 
 	for (const FMapData* Map : SelectedMaps)
 	{
 		for (const FMapNode& Node : Map->nodes)
 		{
+			const int32 Category = Node.category;
 			const FVector Location = BuildMapLocation(Node.x, Node.y, ScaleX, ScaleY, CoordinateSystem);
-			OutTransforms.Add(FTransform(FRotator::ZeroRotator, Location, FVector(PointScale)));
-			OutPointCodesByInstanceIndex.Add(Node.code);
+
+			float CategoryScale = GenerateConfig.PointScale;
+			switch (Category)
+			{
+				case 4: CategoryScale = GenerateConfig.ElevatorPoint.Scale > 0.0f ? GenerateConfig.ElevatorPoint.Scale : GenerateConfig.PointScale; break;
+				case 5: CategoryScale = GenerateConfig.CargoPoint.Scale    > 0.0f ? GenerateConfig.CargoPoint.Scale    : GenerateConfig.PointScale; break;
+				case 6: CategoryScale = GenerateConfig.CachePoint.Scale    > 0.0f ? GenerateConfig.CachePoint.Scale    : GenerateConfig.PointScale; break;
+				case 7: CategoryScale = GenerateConfig.ChargerPoint.Scale  > 0.0f ? GenerateConfig.ChargerPoint.Scale  : GenerateConfig.PointScale; break;
+				default: break;
+			}
+
+			OutTransformsByCategory.FindOrAdd(Category).Add(FTransform(FRotator::ZeroRotator, Location, FVector(CategoryScale)));
+			OutPointCodesByCategory.FindOrAdd(Category).Add(Node.code);
 		}
 	}
 

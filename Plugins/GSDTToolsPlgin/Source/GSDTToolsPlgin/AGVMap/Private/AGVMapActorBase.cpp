@@ -16,7 +16,6 @@
 namespace
 {
 	constexpr float RouteHeightOffset = -0.5f;
-	constexpr float RouteThicknessMultiplier = 1.3f;
 	constexpr int32 MaxPointCodeDigits = 5;
 	constexpr float PointCodeVisibilityUpdateInterval = 0.2f;
 
@@ -50,7 +49,7 @@ namespace
 	bool AddRouteSegmentTransform(
 		const FVector& StartLocation,
 		const FVector& EndLocation,
-		float RoadScale,
+		float RouteScale,
 		TArray<FTransform>& OutTransforms,
 		FText& OutError,
 		int64 RoadCode)
@@ -65,7 +64,7 @@ namespace
 
 		const FVector MidPoint = (StartLocation + EndLocation) * 0.5f;
 		const FRotator Rotation = Delta.Rotation();
-		const FVector Scale(Length, RoadScale * RouteThicknessMultiplier, 1.0f);
+		const FVector Scale(Length, RouteScale, 1.0f);
 		OutTransforms.Add(FTransform(Rotation, MidPoint + FVector::UpVector * RouteHeightOffset, Scale));
 		return true;
 	}
@@ -197,6 +196,7 @@ AGVMapActorBase::AGVMapActorBase()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> RoadMeshFinder(TEXT("/Script/Engine.StaticMesh'/GSDTToolsPlgin/Mesh/SM_Plane_Line.SM_Plane_Line'"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PointMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RoadMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RouteHighlightMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_RoutRoad.Mat_RoutRoad'"));
 
 	if (PointMaterialFinder.Succeeded())
 	{
@@ -205,6 +205,10 @@ AGVMapActorBase::AGVMapActorBase()
 	if (RoadMaterialFinder.Succeeded())
 	{
 		GenerateConfig.Mat_Road = RoadMaterialFinder.Object;
+	}
+	if (RouteHighlightMaterialFinder.Succeeded())
+	{
+		GenerateConfig.Mat_RouteHighlight = RouteHighlightMaterialFinder.Object;
 	}
 	DefaultSceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DefaultSceneRoot"));
 	SetRootComponent(DefaultSceneRoot);
@@ -225,6 +229,46 @@ AGVMapActorBase::AGVMapActorBase()
 	if (RoadMeshFinder.Succeeded())
 	{
 		HISM_Road->SetStaticMesh(RoadMeshFinder.Object);
+	}
+
+	HISM_Point_Elevator = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Point_Elevator"));
+	HISM_Point_Elevator->SetupAttachment(DefaultSceneRoot);
+	HISM_Point_Elevator->SetMobility(EComponentMobility::Movable);
+	HISM_Point_Elevator->SetUsingAbsoluteScale(true);
+	HISM_Point_Elevator->SetVisibility(false);
+	if (PointMeshFinder.Succeeded())
+	{
+		HISM_Point_Elevator->SetStaticMesh(PointMeshFinder.Object);
+	}
+
+	HISM_Point_Cargo = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Point_Cargo"));
+	HISM_Point_Cargo->SetupAttachment(DefaultSceneRoot);
+	HISM_Point_Cargo->SetMobility(EComponentMobility::Movable);
+	HISM_Point_Cargo->SetUsingAbsoluteScale(true);
+	HISM_Point_Cargo->SetVisibility(false);
+	if (PointMeshFinder.Succeeded())
+	{
+		HISM_Point_Cargo->SetStaticMesh(PointMeshFinder.Object);
+	}
+
+	HISM_Point_Cache = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Point_Cache"));
+	HISM_Point_Cache->SetupAttachment(DefaultSceneRoot);
+	HISM_Point_Cache->SetMobility(EComponentMobility::Movable);
+	HISM_Point_Cache->SetUsingAbsoluteScale(true);
+	HISM_Point_Cache->SetVisibility(false);
+	if (PointMeshFinder.Succeeded())
+	{
+		HISM_Point_Cache->SetStaticMesh(PointMeshFinder.Object);
+	}
+
+	HISM_Point_Charger = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Point_Charger"));
+	HISM_Point_Charger->SetupAttachment(DefaultSceneRoot);
+	HISM_Point_Charger->SetMobility(EComponentMobility::Movable);
+	HISM_Point_Charger->SetUsingAbsoluteScale(true);
+	HISM_Point_Charger->SetVisibility(false);
+	if (PointMeshFinder.Succeeded())
+	{
+		HISM_Point_Charger->SetStaticMesh(PointMeshFinder.Object);
 	}
 
 	Arrow = CreateDefaultSubobject<UArrowComponent>(TEXT("Arrow"));
@@ -352,23 +396,31 @@ bool AGVMapActorBase::ConvertMapPoseToWorldTransform(int32 MapX, int32 MapY, int
 	return true;
 }
 
-bool AGVMapActorBase::GetGeneratedPointCodeByHitItem(int32 HitItem, int64& OutNodeCode, FText& OutError) const
+bool AGVMapActorBase::GetGeneratedPointCodeByHitItem(UPrimitiveComponent* HitComponent, int32 HitItem, int64& OutNodeCode, FText& OutError) const
 {
 	OutNodeCode = 0;
 
-	if (GeneratedPointCodeByInstanceIndex.IsEmpty())
+	const UHierarchicalInstancedStaticMeshComponent* HitHISM = Cast<UHierarchicalInstancedStaticMeshComponent>(HitComponent);
+	if (!HitHISM)
 	{
-		OutError = FText::FromString(TEXT("Point instance code index has not been generated."));
+		OutError = FText::FromString(TEXT("Hit component is not a HISM component."));
 		return false;
 	}
 
-	if (!GeneratedPointCodeByInstanceIndex.IsValidIndex(HitItem))
+	const TArray<int64>* CodeArray = PointCodeIndexByHISM.Find(HitHISM);
+	if (!CodeArray)
 	{
-		OutError = FText::FromString(FString::Printf(TEXT("HitItem %d is not a valid HISM_Point instance index."), HitItem));
+		OutError = FText::FromString(TEXT("Hit HISM component does not have a point code index."));
 		return false;
 	}
 
-	OutNodeCode = GeneratedPointCodeByInstanceIndex[HitItem];
+	if (!CodeArray->IsValidIndex(HitItem))
+	{
+		OutError = FText::FromString(FString::Printf(TEXT("HitItem %d is out of range for this HISM component."), HitItem));
+		return false;
+	}
+
+	OutNodeCode = (*CodeArray)[HitItem];
 	OutError = FText::GetEmpty();
 	return true;
 }
@@ -461,7 +513,7 @@ bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& 
 				GenerateConfig.ScaleX,
 				GenerateConfig.ScaleY,
 				CurrentCoordinateSystem);
-			if (!AddRouteSegmentTransform(CurrentStartLocation, CurrentEndLocation, GenerateConfig.RoadScale, RouteTransforms, BuildError, FoundRoad->code))
+			if (!AddRouteSegmentTransform(CurrentStartLocation, CurrentEndLocation, GenerateConfig.RoadScale * GenerateConfig.RouteHighlightScale, RouteTransforms, BuildError, FoundRoad->code))
 			{
 				OutError = BuildError;
 				return false;
@@ -480,7 +532,7 @@ bool AGVMapActorBase::DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& 
 			{
 				const FVector StartLocation = BuildRouteWorldLocationFromLocal((*SampledLocalLocations)[Index], CurrentCoordinateSystem);
 				const FVector EndLocation = BuildRouteWorldLocationFromLocal((*SampledLocalLocations)[Index + 1], CurrentCoordinateSystem);
-				if (!AddRouteSegmentTransform(StartLocation, EndLocation, GenerateConfig.RoadScale, RouteTransforms, BuildError, FoundRoad->code))
+				if (!AddRouteSegmentTransform(StartLocation, EndLocation, GenerateConfig.RoadScale * GenerateConfig.RouteHighlightScale, RouteTransforms, BuildError, FoundRoad->code))
 				{
 					OutError = BuildError;
 					return false;
@@ -540,10 +592,10 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 	OutBounds = FBox(ForceInit);
 	bIncrementalInstanceBuildActive = false;
 	bPointCodeLabelBuildActive = false;
-	PendingPointInstanceTransforms.Reset();
+	PendingPointTransformsByCategory.Reset();
 	PendingRoadInstanceTransforms.Reset();
 	PendingPointCodeLabelNodeCodes.Reset();
-	NextPointInstanceIndex = 0;
+	NextPointInstanceIndexByCategory.Reset();
 	NextRoadInstanceIndex = 0;
 	NextPointCodeLabelIndex = 0;
 	TotalPendingInstanceCount = 0;
@@ -600,15 +652,9 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 
 	ApplyGeneratedMapState(
 		BuiltTransforms->NodeWorldLocationByCode,
-		BuiltTransforms->PointCodesByInstanceIndex,
+		BuiltTransforms->PointCodesByCategory,
 		BuiltTransforms->CoordinateSystem,
 		BuiltTransforms->MapCodes);
-
-	if (!FAGVMapRenderer::PreparePointInstances(this, GenerateConfig.Mat_Point, GenerateConfig.bEnablePointCollision, BuildError))
-	{
-		OutError = FText::FromString(BuildError);
-		return false;
-	}
 
 	if (!FAGVMapRenderer::PrepareRoadInstances(this, GenerateConfig.Mat_Road, BuildError))
 	{
@@ -618,9 +664,50 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 
 	CurrentHISMInstanceBatchSize = FMath::Max(HISMInstanceBatchSize, 1);
 	CurrentPointCodeLabelBatchSize = FMath::Max(PointCodeLabelBatchSize, 1);
-	PendingPointInstanceTransforms = BuiltTransforms->PointTransforms;
+
+	// 按 category 准备各 HISM 并填充待分帧写入队列
+	PendingPointTransformsByCategory.Reset();
+	NextPointInstanceIndexByCategory.Reset();
+	TotalPendingInstanceCount = 0;
+	SpawnedPendingInstanceCount = 0;
+
+	const int32 AllCategories[] = {1, 4, 5, 6, 7};
+	for (int32 Cat : AllCategories)
+	{
+		UHierarchicalInstancedStaticMeshComponent* TargetHISM = GetPointHISMByCategory(this, Cat);
+		if (!TargetHISM) continue;
+
+		const TArray<FTransform>* CatTransforms = BuiltTransforms->PointTransformsByCategory.Find(Cat);
+		if (!CatTransforms || CatTransforms->IsEmpty())
+		{
+			TargetHISM->ClearInstances();
+			TargetHISM->SetVisibility(false);
+			continue;
+		}
+
+		const FAGVMapCategoryPointConfig& CatConfig = GetCategoryPointConfig(Cat);
+		UMaterialInterface* Mat = CatConfig.Material ? CatConfig.Material.Get() : GenerateConfig.Mat_Point.Get();
+		bool bCollision = CatConfig.Scale > 0.0f ? CatConfig.bEnableCollision : GenerateConfig.bEnablePointCollision;
+
+		if (CatConfig.Mesh)
+		{
+			TargetHISM->SetStaticMesh(CatConfig.Mesh.Get());
+		}
+
+		if (!FAGVMapRenderer::PreparePointInstances(TargetHISM, Mat, bCollision, BuildError))
+		{
+			OutError = FText::FromString(BuildError);
+			return false;
+		}
+
+		TargetHISM->SetVisibility(true);
+		PendingPointTransformsByCategory.Add(Cat, *CatTransforms);
+		NextPointInstanceIndexByCategory.Add(Cat, 0);
+		TotalPendingInstanceCount += CatTransforms->Num();
+	}
+
 	PendingRoadInstanceTransforms = BuiltTransforms->RoadTransforms;
-	TotalPendingInstanceCount = PendingPointInstanceTransforms.Num() + PendingRoadInstanceTransforms.Num();
+	TotalPendingInstanceCount += PendingRoadInstanceTransforms.Num();
 	bIncrementalInstanceBuildActive = TotalPendingInstanceCount > 0;
 
 	if (!bIncrementalInstanceBuildActive)
@@ -632,10 +719,10 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 	OutBounds = BuiltTransforms->Bounds;
 	OutError = FText::GetEmpty();
 	RefreshTickEnabled();
-	UE_LOG(LogTemp, Log, TEXT("AGVMap actor started incremental map %d: TransformCache=%s, points %d, roads %d, HISM batch %d, label batch %d."),
+	UE_LOG(LogTemp, Log, TEXT("AGVMap actor started incremental map %d: TransformCache=%s, categories %d, roads %d, HISM batch %d, label batch %d."),
 		MapCode,
 		bTransformCacheHit ? TEXT("Hit") : TEXT("Miss"),
-		PendingPointInstanceTransforms.Num(),
+		PendingPointTransformsByCategory.Num(),
 		PendingRoadInstanceTransforms.Num(),
 		CurrentHISMInstanceBatchSize,
 		CurrentPointCodeLabelBatchSize);
@@ -661,14 +748,24 @@ float AGVMapActorBase::GetGeneratedMapBuildProgressPercent() const
 
 void AGVMapActorBase::ApplyGeneratedMapState(
 	const TMap<int64, FVector>& InNodeWorldLocationByCode,
-	const TArray<int64>& InPointCodesByInstanceIndex,
+	const TMap<int32, TArray<int64>>& InPointCodesByCategory,
 	const FAGVMapCoordinateSystem& InCoordinateSystem,
 	const TArray<int32>& InGeneratedMapCodes)
 {
 	GeneratedNodeWorldLocationByCode = InNodeWorldLocationByCode;
-	GeneratedPointCodeByInstanceIndex = InPointCodesByInstanceIndex;
 	GeneratedCoordinateSystem = InCoordinateSystem;
 	GeneratedMapCodes = InGeneratedMapCodes;
+
+	// 按 category → HISM 写入 PointCodeIndexByHISM
+	PointCodeIndexByHISM.Reset();
+	for (const auto& Pair : InPointCodesByCategory)
+	{
+		if (UHierarchicalInstancedStaticMeshComponent* HISM = GetPointHISMByCategory(this, Pair.Key))
+		{
+			PointCodeIndexByHISM.Add(HISM, Pair.Value);
+		}
+	}
+
 	RebuildRouteLookupCaches();
 	DestroyAllRouteComponents();
 	ClearPointCodeLabels();
@@ -677,6 +774,40 @@ void AGVMapActorBase::ApplyGeneratedMapState(
 void AGVMapActorBase::RebuildPointCodeLabels()
 {
 	BuildPointCodeLabels();
+}
+
+void AGVMapActorBase::RefreshRouteHighlightMaterial()
+{
+	for (TPair<int32, TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>& RoutePair : RouteComponentByAGVId)
+	{
+		if (UHierarchicalInstancedStaticMeshComponent* RouteComponent = RoutePair.Value.Get())
+		{
+			RouteComponent->SetMaterial(0, GenerateConfig.Mat_RouteHighlight);
+		}
+	}
+}
+
+bool AGVMapActorBase::RebuildActiveRoutes(FText& OutError)
+{
+	TArray<TPair<int32, TArray<int32>>> RoutesToRebuild;
+	RoutesToRebuild.Reserve(LastRouteNodeCodesByAGVId.Num());
+	for (const TPair<int32, TArray<int32>>& RoutePair : LastRouteNodeCodesByAGVId)
+	{
+		RoutesToRebuild.Add(TPair<int32, TArray<int32>>(RoutePair.Key, RoutePair.Value));
+	}
+
+	for (const TPair<int32, TArray<int32>>& RoutePair : RoutesToRebuild)
+	{
+		TArray<FMapRoad> IgnoredRoads;
+		LastRouteActorTransformByAGVId.Remove(RoutePair.Key);
+		if (!DrawRouteByNodeCodesArr(RoutePair.Key, RoutePair.Value, IgnoredRoads, OutError))
+		{
+			return false;
+		}
+	}
+
+	OutError = FText::GetEmpty();
+	return true;
 }
 
 UHierarchicalInstancedStaticMeshComponent* AGVMapActorBase::GetOrCreateRouteComponent(int32 AGVId, FText& OutError)
@@ -717,12 +848,7 @@ UHierarchicalInstancedStaticMeshComponent* AGVMapActorBase::GetOrCreateRouteComp
 	RouteComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	RouteComponent->SetCanEverAffectNavigation(false);
 	RouteComponent->SetCastShadow(false);
-
-	UMaterialInterface* RouteMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_RoutRoad.Mat_RoutRoad'"));
-	if (RouteMaterial)
-	{
-		RouteComponent->SetMaterial(0, RouteMaterial);
-	}
+	RouteComponent->SetMaterial(0, GenerateConfig.Mat_RouteHighlight);
 
 	RouteComponent->SetupAttachment(DefaultSceneRoot);
 	RouteComponent->RegisterComponent();
@@ -921,18 +1047,29 @@ void AGVMapActorBase::TickIncrementalInstanceBuild()
 	}
 
 	int32 RemainingBatchCount = CurrentHISMInstanceBatchSize;
-	if (HISM_Point && NextPointInstanceIndex < PendingPointInstanceTransforms.Num() && RemainingBatchCount > 0)
+
+	// 遍历所有 category 的分帧写入队列
+	const int32 AllCategories[] = {1, 4, 5, 6, 7};
+	for (int32 Cat : AllCategories)
 	{
-		const int32 AddCount = FMath::Min(RemainingBatchCount, PendingPointInstanceTransforms.Num() - NextPointInstanceIndex);
+		if (RemainingBatchCount <= 0) break;
+
+		UHierarchicalInstancedStaticMeshComponent* TargetHISM = GetPointHISMByCategory(this, Cat);
+		TArray<FTransform>* Pending = PendingPointTransformsByCategory.Find(Cat);
+		int32* NextIdx = NextPointInstanceIndexByCategory.Find(Cat);
+		if (!TargetHISM || !Pending || !NextIdx) continue;
+		if (*NextIdx >= Pending->Num()) continue;
+
+		const int32 AddCount = FMath::Min(RemainingBatchCount, Pending->Num() - *NextIdx);
 		TArray<FTransform> BatchTransforms;
 		BatchTransforms.Reserve(AddCount);
 		for (int32 Index = 0; Index < AddCount; ++Index)
 		{
-			BatchTransforms.Add(PendingPointInstanceTransforms[NextPointInstanceIndex + Index]);
+			BatchTransforms.Add((*Pending)[*NextIdx + Index]);
 		}
 
-		HISM_Point->AddInstances(BatchTransforms, false, true, false);
-		NextPointInstanceIndex += AddCount;
+		TargetHISM->AddInstances(BatchTransforms, false, true, false);
+		*NextIdx += AddCount;
 		SpawnedPendingInstanceCount += AddCount;
 		RemainingBatchCount -= AddCount;
 	}
@@ -952,11 +1089,25 @@ void AGVMapActorBase::TickIncrementalInstanceBuild()
 		SpawnedPendingInstanceCount += AddCount;
 	}
 
-	if (NextPointInstanceIndex >= PendingPointInstanceTransforms.Num()
+	// 检查所有 category 和道路是否都写入完成
+	bool bAllPointsDone = true;
+	for (int32 Cat : AllCategories)
+	{
+		const TArray<FTransform>* Pending = PendingPointTransformsByCategory.Find(Cat);
+		const int32* NextIdx = NextPointInstanceIndexByCategory.Find(Cat);
+		if (Pending && NextIdx && *NextIdx < Pending->Num())
+		{
+			bAllPointsDone = false;
+			break;
+		}
+	}
+
+	if (bAllPointsDone
 		&& NextRoadInstanceIndex >= PendingRoadInstanceTransforms.Num())
 	{
 		bIncrementalInstanceBuildActive = false;
-		PendingPointInstanceTransforms.Reset();
+		PendingPointTransformsByCategory.Reset();
+		NextPointInstanceIndexByCategory.Reset();
 		PendingRoadInstanceTransforms.Reset();
 		StartPointCodeLabelBuild();
 	}
@@ -1055,7 +1206,8 @@ UTextRenderComponent* AGVMapActorBase::CreatePointCodeLabelComponent(int64 NodeC
 	TextComponent->SetTextRenderColor(GenerateConfig.PointCodeColor);
 	TextComponent->SetHorizontalAlignment(EHTA_Center);
 	TextComponent->SetVerticalAlignment(EVRTA_TextCenter);
-	TextComponent->SetWorldSize(CalculatePointCodeWorldSize(CodeText.Len(), GenerateConfig.PointScale, GenerateConfig.PointCodeScale, HISM_Point ? HISM_Point->GetStaticMesh() : nullptr));
+	UStaticMesh* CodeSizeMesh = HISM_Point ? HISM_Point->GetStaticMesh() : nullptr;
+	TextComponent->SetWorldSize(CalculatePointCodeWorldSize(CodeText.Len(), GenerateConfig.PointScale, GenerateConfig.PointCodeScale, CodeSizeMesh));
 	TextComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	TextComponent->SetCanEverAffectNavigation(false);
 	TextComponent->SetCastShadow(false);
@@ -1295,10 +1447,10 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 
 	bIncrementalInstanceBuildActive = false;
 	bPointCodeLabelBuildActive = false;
-	PendingPointInstanceTransforms.Reset();
+	PendingPointTransformsByCategory.Reset();
 	PendingRoadInstanceTransforms.Reset();
 	PendingPointCodeLabelNodeCodes.Reset();
-	NextPointInstanceIndex = 0;
+	NextPointInstanceIndexByCategory.Reset();
 	NextRoadInstanceIndex = 0;
 	NextPointCodeLabelIndex = 0;
 	NextVisiblePointCodeRefreshIndex = 0;
@@ -1318,18 +1470,18 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 	}
 
 	FString RebuildError;
-	TArray<FTransform> PointTransforms;
-	TArray<int64> PointCodesByInstanceIndex;
+	TMap<int32, TArray<FTransform>> PointTransformsByCategory;
+	TMap<int32, TArray<int64>> PointCodesByCategory;
 	const TArray<int32> RebuildMapCodes = GeneratedMapCodes;
 	if (!FAGVMapRebuilder::BuildPointTransforms(
 			LoadedMapData,
 			RebuildMapCodes,
 			GenerateConfig.ScaleX,
 			GenerateConfig.ScaleY,
-			GenerateConfig.PointScale,
+			GenerateConfig,
 			CoordinateSystem,
-			PointTransforms,
-			PointCodesByInstanceIndex,
+			PointTransformsByCategory,
+			PointCodesByCategory,
 			RebuildError))
 	{
 		OutError = FText::FromString(RebuildError);
@@ -1366,11 +1518,37 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 		return false;
 	}
 
-	int32 SpawnedPointCount = 0;
-	if (!FAGVMapRenderer::ApplyPointInstances(this, PointTransforms, GenerateConfig.Mat_Point, SpawnedPointCount, RebuildError))
+	int32 TotalSpawnedPointCount = 0;
+	const int32 AllRebuildCategories[] = {1, 4, 5, 6, 7};
+	for (int32 Cat : AllRebuildCategories)
 	{
-		OutError = FText::FromString(RebuildError);
-		return false;
+		UHierarchicalInstancedStaticMeshComponent* TargetHISM = GetPointHISMByCategory(this, Cat);
+		if (!TargetHISM) continue;
+
+		const TArray<FTransform>* CatTransforms = PointTransformsByCategory.Find(Cat);
+		if (!CatTransforms || CatTransforms->IsEmpty())
+		{
+			TargetHISM->ClearInstances();
+			TargetHISM->SetVisibility(false);
+			continue;
+		}
+
+		const FAGVMapCategoryPointConfig& CatConfig = GetCategoryPointConfig(Cat);
+		UMaterialInterface* Mat = CatConfig.Material ? CatConfig.Material.Get() : GenerateConfig.Mat_Point.Get();
+
+		if (CatConfig.Mesh)
+		{
+			TargetHISM->SetStaticMesh(CatConfig.Mesh.Get());
+		}
+
+		int32 SpawnedCount = 0;
+		if (!FAGVMapRenderer::ApplyPointInstances(TargetHISM, *CatTransforms, Mat, SpawnedCount, RebuildError))
+		{
+			OutError = FText::FromString(RebuildError);
+			return false;
+		}
+		TargetHISM->SetVisibility(true);
+		TotalSpawnedPointCount += SpawnedCount;
 	}
 
 	int32 SpawnedRoadCount = 0;
@@ -1382,12 +1560,49 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 
 	ApplyGeneratedMapState(
 		PointLocationByCode,
-		PointCodesByInstanceIndex,
+		PointCodesByCategory,
 		CoordinateSystem,
 		RebuildMapCodes);
 	BuildPointCodeLabels();
 
 	OutError = FText::GetEmpty();
-	UE_LOG(LogTemp, Log, TEXT("AGVMap config rebuild succeeded: points %d, roads %d."), SpawnedPointCount, SpawnedRoadCount);
+	UE_LOG(LogTemp, Log, TEXT("AGVMap config rebuild succeeded: points %d, roads %d."), TotalSpawnedPointCount, SpawnedRoadCount);
 	return true;
+}
+
+UHierarchicalInstancedStaticMeshComponent* AGVMapActorBase::GetPointHISMByCategory(AGVMapActorBase* Actor, int32 Category)
+{
+	if (!Actor) return nullptr;
+	switch (Category)
+	{
+		case 1:  return Actor->HISM_Point.Get();
+		case 4:  return Actor->HISM_Point_Elevator.Get();
+		case 5:  return Actor->HISM_Point_Cargo.Get();
+		case 6:  return Actor->HISM_Point_Cache.Get();
+		case 7:  return Actor->HISM_Point_Charger.Get();
+		default: return nullptr;
+	}
+}
+
+bool AGVMapActorBase::IsOwnedPointHISM(const UHierarchicalInstancedStaticMeshComponent* Component) const
+{
+	return Component == HISM_Point.Get()
+		|| Component == HISM_Point_Elevator.Get()
+		|| Component == HISM_Point_Cargo.Get()
+		|| Component == HISM_Point_Cache.Get()
+		|| Component == HISM_Point_Charger.Get();
+}
+
+const FAGVMapCategoryPointConfig& AGVMapActorBase::GetCategoryPointConfig(int32 Category) const
+{
+	switch (Category)
+	{
+		case 4:  return GenerateConfig.ElevatorPoint;
+		case 5:  return GenerateConfig.CargoPoint;
+		case 6:  return GenerateConfig.CachePoint;
+		case 7:  return GenerateConfig.ChargerPoint;
+		default: break;
+	}
+	static const FAGVMapCategoryPointConfig DefaultConfig;
+	return DefaultConfig;
 }

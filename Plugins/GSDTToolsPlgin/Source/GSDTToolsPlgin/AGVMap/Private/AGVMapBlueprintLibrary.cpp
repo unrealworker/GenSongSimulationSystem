@@ -46,8 +46,8 @@ float UAGVMapBlueprintLibrary::Distance2D(const FVector& A, const FVector& B)
 }
 
 
-// 计算二项式系数
-static int32 BinomialCoefficient(int32 n, int32 k)
+// 计算贝塞尔曲线使用的二项式系数，限制为本 cpp 内部符号，避免打包时全局函数重名。
+static int32 CalculateAGVMapBinomialCoefficient(int32 n, int32 k)
 {
 	if (k == 0 || k == n)
 		return 1;
@@ -73,7 +73,7 @@ TArray<FVector> UAGVMapBlueprintLibrary::GenerateBezierCurvePoints(const TArray<
 		FVector Point(0.f, 0.f, 0.f);
 		for (int32 i = 0; i <= n; ++i)
 		{
-			int32 binomial = BinomialCoefficient(n, i);
+			int32 binomial = CalculateAGVMapBinomialCoefficient(n, i);
 			float factor = binomial * std::pow(1 - t, n - i) * std::pow(t, i);
 			Point += factor * ControlPoints[i];
 		}

@@ -113,6 +113,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap", meta = (AutoCreateRefTerm = "MapCodes"))
 	bool SetVisibleMapsByCodes(const TArray<int32>& MapCodes, FText& OutError);
 
+	/** 查询指定 MapCode 当前是否被 SetVisibleMapsByCodes 隐藏。 */
+	UFUNCTION(BlueprintPure, Category = "GSDT Tools|AGVMap")
+	bool IsMapHiddenByCode(int32 MapCode, bool& bIsHidden, FText& OutError) const;
+
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap", meta = (AutoCreateRefTerm = "NodeCodes"))
 	bool DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& NodeCodes, TArray<FMapRoad>& OutRoads, FText& OutError);
 
@@ -121,6 +125,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap|Config")
 	bool SetAGVMapRoadMaterial(UMaterialInterface* NewMaterial, FText& OutError);
+
+	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap|Config")
+	bool SetAGVMapRouteHighlightMaterial(UMaterialInterface* NewMaterial, FText& OutError);
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap|Config")
 	bool SetAGVMapScaleX(float NewScaleX, FText& OutError);
@@ -136,6 +143,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap|Config")
 	bool SetAGVMapRoadScale(float NewRoadScale, FText& OutError);
+
+	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap|Config")
+	bool SetAGVMapRouteHighlightScale(float NewRouteHighlightScale, FText& OutError);
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|AGVMap|Config")
 	bool SetAGVMapShowPointCode(bool bNewShowPointCode, FText& OutError);
@@ -173,6 +183,10 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<AGVMapActorBase>> GeneratedMapActorsByCode;
+
+	/** SetVisibleMapsByCodes 后当前被隐藏的 MapCode 集合。 */
+	UPROPERTY(Transient)
+	TSet<int32> HiddenMapCodes;
 
 	TFuture<FAGVMapAsyncLoadResult> PendingMapLoadFuture;
 	bool bSpawnTaskActive = false;

@@ -69,6 +69,28 @@ struct FAGVMapSpawnResult
 };
 
 USTRUCT(BlueprintType)
+struct FAGVMapCategoryPointConfig
+{
+	GENERATED_BODY()
+
+	/** 该类型点使用的静态模型；为空时回退到默认路线节点模型。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TObjectPtr<UStaticMesh> Mesh = nullptr;
+
+	/** 该类型点使用的材质；为空时回退到 Mat_Point。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TObjectPtr<UMaterialInterface> Material = nullptr;
+
+	/** 该类型点的统一缩放值；为 0 时回退到 PointScale。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	float Scale = 0.0f;
+
+	/** 是否开启该类型点的碰撞检测。仅在 Scale > 0 时生效，否则回退到 bEnablePointCollision。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	bool bEnableCollision = false;
+};
+
+USTRUCT(BlueprintType)
 struct FAGVMapGenerateConfig
 {
 	GENERATED_BODY()
@@ -80,6 +102,10 @@ struct FAGVMapGenerateConfig
 	/** 生成地图道路实例时使用的材质。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
 	TObjectPtr<UMaterialInterface> Mat_Road = nullptr;
+
+	/** DrawRouteByNodeCodesArr 动态高亮路线使用的材质。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|Route")
+	TObjectPtr<UMaterialInterface> Mat_RouteHighlight = nullptr;
 
 	/** JSON 地图 X 坐标转换到世界坐标时使用的缩放比例。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
@@ -101,6 +127,10 @@ struct FAGVMapGenerateConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
 	float RoadScale = 1.0f;
 
+	/** DrawRouteByNodeCodesArr 动态高亮路线的 Y 轴粗细倍率。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|Route", meta = (ClampMin = "0.01"))
+	float RouteHighlightScale = 1.3f;
+
 	/** 是否在每个点上显示点 code。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|PointCode")
 	bool bShowPointCode = true;
@@ -116,6 +146,22 @@ struct FAGVMapGenerateConfig
 	/** 点 code 文字颜色。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|PointCode")
 	FColor PointCodeColor = FColor::White;
+
+	/** 电梯点 (category=4) 的显示配置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|CategoryPoints")
+	FAGVMapCategoryPointConfig ElevatorPoint;
+
+	/** 货位点 (category=5) 的显示配置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|CategoryPoints")
+	FAGVMapCategoryPointConfig CargoPoint;
+
+	/** 缓存位 (category=6) 的显示配置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|CategoryPoints")
+	FAGVMapCategoryPointConfig CachePoint;
+
+	/** 充电桩 (category=7) 的显示配置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap|CategoryPoints")
+	FAGVMapCategoryPointConfig ChargerPoint;
 
 };
 
@@ -177,13 +223,14 @@ public:
 	bool ConvertMapPoseToWorldTransform(int32 MapX, int32 MapY, int32 MapYawDegrees, FVector& OutWorldLocation, FRotator& OutWorldRotation, FText& OutError) const;
 
 	/**
-	 * 根据 HISM_Point 射线命中的 HitItem 实例索引获取点 code。
+	 * 根据点 HISM 射线命中的 HitItem 实例索引获取点 code。
+	 * @param HitComponent 射线命中的 HISM 组件。
 	 * @param HitItem HitResult.HitItem 返回的 HISM 实例索引。
 	 * @param OutNodeCode 输出命中的点 code。
 	 * @param OutError 输出失败原因。
 	 * @return 查询成功时返回 true。
 	 */
-	bool GetGeneratedPointCodeByHitItem(int32 HitItem, int64& OutNodeCode, FText& OutError) const;
+	bool GetGeneratedPointCodeByHitItem(UPrimitiveComponent* HitComponent, int32 HitItem, int64& OutNodeCode, FText& OutError) const;
 
 	/** 按 AGVId 和点编码数组动态创建或更新一条路线高亮；点数组为空时销毁该 AGVId 的路线组件。 */
 	bool DrawRouteByNodeCodesArr(int32 AGVId, const TArray<int32>& NodeCodes, TArray<FMapRoad>& OutRoads, FText& OutError);
@@ -216,12 +263,27 @@ public:
 	 */
 	void ApplyGeneratedMapState(
 		const TMap<int64, FVector>& InNodeWorldLocationByCode,
-		const TArray<int64>& InPointCodesByInstanceIndex,
+		const TMap<int32, TArray<int64>>& InPointCodesByCategory,
 		const FAGVMapCoordinateSystem& InCoordinateSystem,
 		const TArray<int32>& InGeneratedMapCodes);
 
 	/** 在地图实例生成完成后刷新点 code 文本标签。 */
 	void RebuildPointCodeLabels();
+
+	/** 刷新所有已创建高亮路线组件的材质。 */
+	void RefreshRouteHighlightMaterial();
+
+	/** 按缓存的点数组重新生成所有已绘制的高亮路线。 */
+	bool RebuildActiveRoutes(FText& OutError);
+
+	/** 根据 category 获取对应的点 HISM 组件静态方法。 */
+	static UHierarchicalInstancedStaticMeshComponent* GetPointHISMByCategory(AGVMapActorBase* Actor, int32 Category);
+
+	/** 判断指定 HISM 组件是否为本 Actor 管理的点 HISM 之一，用于 Manager 匹配射线命中。 */
+	bool IsOwnedPointHISM(const UHierarchicalInstancedStaticMeshComponent* Component) const;
+
+	/** 根据 category 获取对应的显示配置，category=1 返回空配置触发回退。 */
+	const FAGVMapCategoryPointConfig& GetCategoryPointConfig(int32 Category) const;
 
 	/** AGV 地图 Actor 的默认根组件。 */
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
@@ -234,6 +296,22 @@ public:
 	/** 用于批量绘制地图道路的 HISM 组件。 */
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> HISM_Road;
+
+	/** 用于批量绘制电梯点 (category=4) 的 HISM 组件。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> HISM_Point_Elevator;
+
+	/** 用于批量绘制货位点 (category=5) 的 HISM 组件。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> HISM_Point_Cargo;
+
+	/** 用于批量绘制缓存位 (category=6) 的 HISM 组件。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> HISM_Point_Cache;
+
+	/** 用于批量绘制充电桩 (category=7) 的 HISM 组件。 */
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> HISM_Point_Charger;
 
 	/** 地图 JSON 的 X 坐标会沿该箭头方向生成。 */
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
@@ -263,7 +341,8 @@ private:
 
 	TMap<int64, FVector> GeneratedNodeWorldLocationByCode;
 
-	TArray<int64> GeneratedPointCodeByInstanceIndex;
+	/** 按 HISM 组件索引的点 code 查询表，每个点 HISM 组件对应其独立数组。 */
+	TMap<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>, TArray<int64>> PointCodeIndexByHISM;
 
 	FAGVMapCoordinateSystem GeneratedCoordinateSystem;
 
@@ -294,14 +373,14 @@ private:
 	/** 每帧扫描和创建点码的最大节点数量。 */
 	int32 CurrentPointCodeLabelBatchSize = 1000;
 
-	/** 正在等待分帧写入的点实例 Transform。 */
-	TArray<FTransform> PendingPointInstanceTransforms;
+	/** 正在等待分帧写入的点实例 Transform，按 category 分桶。 */
+	TMap<int32, TArray<FTransform>> PendingPointTransformsByCategory;
 
 	/** 正在等待分帧写入的道路实例 Transform。 */
 	TArray<FTransform> PendingRoadInstanceTransforms;
 
-	/** 下一批要写入的点实例下标。 */
-	int32 NextPointInstanceIndex = 0;
+	/** 各 category 下一批要写入的点实例下标。 */
+	TMap<int32, int32> NextPointInstanceIndexByCategory;
 
 	/** 下一批要写入的道路实例下标。 */
 	int32 NextRoadInstanceIndex = 0;

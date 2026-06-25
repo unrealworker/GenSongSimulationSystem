@@ -36,6 +36,7 @@ AAGVMapManager::AAGVMapManager()
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PointMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RoadMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RouteHighlightMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_RoutRoad.Mat_RoutRoad'"));
 	if (PointMaterialFinder.Succeeded())
 	{
 		Config.GenerateConfig.Mat_Point = PointMaterialFinder.Object;
@@ -43,6 +44,10 @@ AAGVMapManager::AAGVMapManager()
 	if (RoadMaterialFinder.Succeeded())
 	{
 		Config.GenerateConfig.Mat_Road = RoadMaterialFinder.Object;
+	}
+	if (RouteHighlightMaterialFinder.Succeeded())
+	{
+		Config.GenerateConfig.Mat_RouteHighlight = RouteHighlightMaterialFinder.Object;
 	}
 }
 
@@ -256,6 +261,7 @@ void AAGVMapManager::ClearGeneratedMaps()
 	}
 
 	GeneratedMapActorsByCode.Reset();
+	HiddenMapCodes.Reset();
 }
 
 bool AAGVMapManager::GetLoadedMapData(FCompleteMapData& OutMapData, FString& OutError) const
@@ -543,12 +549,12 @@ bool AAGVMapManager::GetGeneratedPointCodeByHitItem(UPrimitiveComponent* HitComp
 	for (const TPair<int32, TObjectPtr<AGVMapActorBase>>& MapPair : GeneratedMapActorsByCode)
 	{
 		AGVMapActorBase* MapActor = MapPair.Value.Get();
-		if (!MapActor || MapActor->HISM_Point.Get() != HitHISMComponent)
+		if (!MapActor || !MapActor->IsOwnedPointHISM(HitHISMComponent))
 		{
 			continue;
 		}
 
-		if (!MapActor->GetGeneratedPointCodeByHitItem(HitItem, OutNodeCode, OutError))
+		if (!MapActor->GetGeneratedPointCodeByHitItem(HitComponent, HitItem, OutNodeCode, OutError))
 		{
 			OutNodeCode = 0;
 			return false;
@@ -559,7 +565,7 @@ bool AAGVMapManager::GetGeneratedPointCodeByHitItem(UPrimitiveComponent* HitComp
 		return true;
 	}
 
-	OutError = FText::FromString(TEXT("Hit component does not match any generated HISM_Point component."));
+	OutError = FText::FromString(TEXT("Hit component does not match any generated point HISM component."));
 	return false;
 }
 
@@ -597,8 +603,32 @@ bool AAGVMapManager::SetVisibleMapsByCodes(const TArray<int32>& MapCodes, FText&
 		const bool bShouldShowMap = VisibleMapCodes.Contains(MapPair.Key);
 		MapActor->SetActorHiddenInGame(!bShouldShowMap);
 		MapActor->SetActorEnableCollision(bShouldShowMap);
+		if (bShouldShowMap)
+		{
+			HiddenMapCodes.Remove(MapPair.Key);
+		}
+		else
+		{
+			HiddenMapCodes.Add(MapPair.Key);
+		}
 	}
 
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool AAGVMapManager::IsMapHiddenByCode(int32 MapCode, bool& bIsHidden, FText& OutError) const
+{
+	bIsHidden = false;
+
+	const TObjectPtr<AGVMapActorBase>* MapActorPtr = GeneratedMapActorsByCode.Find(MapCode);
+	if (!MapActorPtr || !MapActorPtr->Get())
+	{
+		OutError = FText::FromString(FString::Printf(TEXT("Generated map actor for map code %d was not found."), MapCode));
+		return false;
+	}
+
+	bIsHidden = HiddenMapCodes.Contains(MapCode) || MapActorPtr->Get()->IsHidden();
 	OutError = FText::GetEmpty();
 	return true;
 }
@@ -693,6 +723,22 @@ bool AAGVMapManager::SetAGVMapRoadMaterial(UMaterialInterface* NewMaterial, FTex
 	return RebuildAllGeneratedMaps(OutError);
 }
 
+bool AAGVMapManager::SetAGVMapRouteHighlightMaterial(UMaterialInterface* NewMaterial, FText& OutError)
+{
+	Config.GenerateConfig.Mat_RouteHighlight = NewMaterial;
+	SyncConfigToGeneratedActors();
+	for (const TPair<int32, TObjectPtr<AGVMapActorBase>>& MapPair : GeneratedMapActorsByCode)
+	{
+		if (AGVMapActorBase* MapActor = MapPair.Value.Get())
+		{
+			MapActor->RefreshRouteHighlightMaterial();
+		}
+	}
+
+	OutError = FText::GetEmpty();
+	return true;
+}
+
 bool AAGVMapManager::SetAGVMapScaleX(float NewScaleX, FText& OutError)
 {
 	Config.GenerateConfig.ScaleX = NewScaleX;
@@ -721,6 +767,32 @@ bool AAGVMapManager::SetAGVMapRoadScale(float NewRoadScale, FText& OutError)
 {
 	Config.GenerateConfig.RoadScale = NewRoadScale;
 	return RebuildAllGeneratedMaps(OutError);
+}
+
+bool AAGVMapManager::SetAGVMapRouteHighlightScale(float NewRouteHighlightScale, FText& OutError)
+{
+	if (NewRouteHighlightScale <= KINDA_SMALL_NUMBER)
+	{
+		OutError = FText::FromString(TEXT("Route highlight scale must be greater than zero."));
+		return false;
+	}
+
+	Config.GenerateConfig.RouteHighlightScale = NewRouteHighlightScale;
+	SyncConfigToGeneratedActors();
+
+	for (const TPair<int32, TObjectPtr<AGVMapActorBase>>& MapPair : GeneratedMapActorsByCode)
+	{
+		if (AGVMapActorBase* MapActor = MapPair.Value.Get())
+		{
+			if (!MapActor->RebuildActiveRoutes(OutError))
+			{
+				return false;
+			}
+		}
+	}
+
+	OutError = FText::GetEmpty();
+	return true;
 }
 
 bool AAGVMapManager::SetAGVMapShowPointCode(bool bNewShowPointCode, FText& OutError)
