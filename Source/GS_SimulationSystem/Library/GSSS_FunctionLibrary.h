@@ -138,7 +138,7 @@ public:
     static EGSS_LanguageType GetLanguage();
     
     //获取GSS下的时间系数
-    UFUNCTION(BlueprintPure, Category = "GS|Language")
+    UFUNCTION(BlueprintPure, Category = "GS|Time")
     static float GetGSSTimeFactor(float& MultiFactor);
 
     UFUNCTION(BlueprintCallable, Category = "GS|Window")
