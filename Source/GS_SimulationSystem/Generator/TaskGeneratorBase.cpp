@@ -4,7 +4,9 @@
 #include "TaskGeneratorBase.h"
 
 #include "EngineUtils.h"
+#include "../GamePlay/GSS_GameModeBase.h"
 #include "PackageGeneratorBase.h"
+#include "PackageGenerator_FixedNumTaskEndPoint.h"
 #include "TaskEndPointBase.h"
 #include "GS_SimulationSystem/GSS_EditorActorParamKeys.h"
 #include "TaskEndPointStrategyObj/Public/TEP_OrderStrategyObj.h"
@@ -20,6 +22,11 @@ ATaskGeneratorBase::ATaskGeneratorBase()
 void ATaskGeneratorBase::Start()
 {
 	RefreshPackageGenerators();
+
+	if (AGSS_GameModeBase* GameMode = GetWorld() ? Cast<AGSS_GameModeBase>(GetWorld()->GetAuthGameMode()) : nullptr)
+	{
+		GameMode->OnFlowStateChanged.AddUniqueDynamic(this, &ATaskGeneratorBase::HandleFlowStateChanged);
+	}
 
 	if (!GetWorld())
 	{
@@ -37,6 +44,11 @@ void ATaskGeneratorBase::Start()
 
 void ATaskGeneratorBase::Stop()
 {
+	if (AGSS_GameModeBase* GameMode = GetWorld() ? Cast<AGSS_GameModeBase>(GetWorld()->GetAuthGameMode()) : nullptr)
+	{
+		GameMode->OnFlowStateChanged.RemoveDynamic(this, &ATaskGeneratorBase::HandleFlowStateChanged);
+	}
+
 	if (!GetWorld())
 	{
 		return;
@@ -50,7 +62,7 @@ TArray<APackageGeneratorBase*> ATaskGeneratorBase::GetPackageGenerators() const
 	TArray<APackageGeneratorBase*> Result;
 	for (APackageGeneratorBase* PackageGenerator : PackageGenerators)
 	{
-		if (IsValid(PackageGenerator))
+		if (IsValid(PackageGenerator) && ShouldUseAsPackageGenerator(PackageGenerator))
 		{
 			Result.Add(PackageGenerator);
 		}
@@ -92,6 +104,11 @@ bool ATaskGeneratorBase::ConfirmGenerateTask(int32 TaskID)
 		return false;
 	}
 
+	if (!ShouldUseAsPackageGenerator(*PackageGenerator))
+	{
+		return false;
+	}
+
 	if (!(*PackageGenerator)->AddPackageTask(*WaitingTask))
 	{
 		return false;
@@ -110,7 +127,7 @@ void ATaskGeneratorBase::ClearAllTasks()
 	RefreshPackageGenerators();
 	for (APackageGeneratorBase* PackageGenerator : PackageGenerators)
 	{
-		if (IsValid(PackageGenerator))
+		if (IsValid(PackageGenerator) && PackageGenerator->GetPackageTaskPool().Num() > 0)
 		{
 			PackageGenerator->ClearPackageTasks();
 		}
@@ -139,9 +156,14 @@ void ATaskGeneratorBase::RefreshPackageGenerators()
 	}
 }
 
-TArray<ATaskEndPointBase*> ATaskGeneratorBase::GetTaskEndPoints() const
+void ATaskGeneratorBase::HandleFlowStateChanged(EGSS_FlowState NewFlowState)
 {
-	TArray<ATaskEndPointBase*> Result;
+	ClearAllTasks();
+}
+
+TArray<AActor*> ATaskGeneratorBase::GetTaskEndPoints() const
+{
+	TArray<AActor*> Result;
 	if (!GetWorld())
 	{
 		return Result;
@@ -149,10 +171,33 @@ TArray<ATaskEndPointBase*> ATaskGeneratorBase::GetTaskEndPoints() const
 
 	for (TActorIterator<ATaskEndPointBase> It(GetWorld()); It; ++It)
 	{
-		Result.Add(*It);
+		if (ShouldUseAsTaskEndPoint(*It))
+		{
+			Result.Add(*It);
+		}
+	}
+
+	for (TActorIterator<APackageGenerator_FixedNumTaskEndPoint> It(GetWorld()); It; ++It)
+	{
+		if (ShouldUseAsTaskEndPoint(*It))
+		{
+			Result.Add(*It);
+		}
 	}
 
 	return Result;
+}
+
+bool ATaskGeneratorBase::ShouldUseAsPackageGenerator(const APackageGeneratorBase* PackageGenerator) const
+{
+	const APackageGenerator_FixedNumTaskEndPoint* CompoundGenerator = Cast<APackageGenerator_FixedNumTaskEndPoint>(PackageGenerator);
+	return !CompoundGenerator || CompoundGenerator->IsPackageGeneratorModeActive();
+}
+
+bool ATaskGeneratorBase::ShouldUseAsTaskEndPoint(const AActor* TaskEndPointActor) const
+{
+	const APackageGenerator_FixedNumTaskEndPoint* CompoundEndPoint = Cast<APackageGenerator_FixedNumTaskEndPoint>(TaskEndPointActor);
+	return !CompoundEndPoint || CompoundEndPoint->IsTaskEndPointModeActive();
 }
 
 void ATaskGeneratorBase::EnsureTaskEndPointStrategyObj()
@@ -197,6 +242,11 @@ void ATaskGeneratorBase::HandleGenerateTimerTick()
 bool ATaskGeneratorBase::CanCreateTaskForGenerator(const APackageGeneratorBase* PackageGenerator) const
 {
 	if (!IsValid(PackageGenerator) || TransportPackageNumber <= 0)
+	{
+		return false;
+	}
+
+	if (!ShouldUseAsPackageGenerator(PackageGenerator))
 	{
 		return false;
 	}

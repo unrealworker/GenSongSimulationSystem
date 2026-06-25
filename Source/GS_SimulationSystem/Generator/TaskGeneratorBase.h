@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "PackageGeneratorBase.h"
+#include "../GamePlay/GSS_GameModeBase.h"
 #include "TaskGeneratorBase.generated.h"
 
 class ATaskEndPointBase;
@@ -80,7 +81,11 @@ private:
 	// 刷新场景中所有货物生成器缓存。
 	void RefreshPackageGenerators();
 	// 获取当前场景中所有任务终点 Actor。
-	TArray<ATaskEndPointBase*> GetTaskEndPoints() const;
+	TArray<AActor*> GetTaskEndPoints() const;
+	bool ShouldUseAsPackageGenerator(const APackageGeneratorBase* PackageGenerator) const;
+	bool ShouldUseAsTaskEndPoint(const AActor* TaskEndPointActor) const;
+	UFUNCTION()
+	void HandleFlowStateChanged(EGSS_FlowState NewFlowState);
 	// 确保当前任务终点策略对象已创建，并与枚举配置一致。
 	void EnsureTaskEndPointStrategyObj();
 	// 定时创建任务的回调入口。

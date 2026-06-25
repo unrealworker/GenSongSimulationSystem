@@ -91,21 +91,33 @@ void APackageGenerator_FixedNum::BeginPlay()
 {
 	Super::BeginPlay();
 
+	RefreshGeneratorTimers();
+}
+
+void APackageGenerator_FixedNum::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearGeneratorTimers();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void APackageGenerator_FixedNum::RefreshGeneratorTimers()
+{
 	UpdateCompletionTimer();
 	UpdateIncreaseTimer();
 	UpdateOverflowTimer();
 }
 
-void APackageGenerator_FixedNum::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void APackageGenerator_FixedNum::ClearGeneratorTimers()
 {
-	if (GetWorld())
+	if (!GetWorld())
 	{
-		GetWorldTimerManager().ClearTimer(CompletionEventTimerHandle);
-		GetWorldTimerManager().ClearTimer(IncreaseTimerHandle);
-		GetWorldTimerManager().ClearTimer(OverflowEventTimerHandle);
+		return;
 	}
 
-	Super::EndPlay(EndPlayReason);
+	GetWorldTimerManager().ClearTimer(CompletionEventTimerHandle);
+	GetWorldTimerManager().ClearTimer(IncreaseTimerHandle);
+	GetWorldTimerManager().ClearTimer(OverflowEventTimerHandle);
 }
 
 void APackageGenerator_FixedNum::UpdateCompletionTimer()

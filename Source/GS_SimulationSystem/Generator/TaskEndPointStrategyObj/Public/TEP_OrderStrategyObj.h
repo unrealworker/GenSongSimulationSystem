@@ -12,7 +12,7 @@ class GS_SIMULATIONSYSTEM_API UTEP_OrderStrategyObj : public UTEP_StrategyObjBas
 	GENERATED_BODY()
 
 public:
-	virtual int32 GetTaskEndPoint_Implementation(const TArray<ATaskEndPointBase*>& TaskEndPoints) override;
+	virtual int32 GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints) override;
 
 private:
 	int32 NextTaskEndPointIndex = 0;
