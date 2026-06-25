@@ -88,6 +88,10 @@ struct FAGVMapCategoryPointConfig
 	/** 是否开启该类型点的碰撞检测。仅在 Scale > 0 时生效，否则回退到 bEnablePointCollision。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
 	bool bEnableCollision = false;
+
+	/** 碰撞对象类型，用于自定义射线检测通道。默认 WorldStatic。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|AGVMap")
+	TEnumAsByte<ECollisionChannel> CollisionObjectType = ECC_WorldStatic;
 };
 
 USTRUCT(BlueprintType)

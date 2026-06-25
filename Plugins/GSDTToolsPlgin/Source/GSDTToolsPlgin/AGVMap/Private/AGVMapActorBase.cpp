@@ -694,6 +694,8 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 			TargetHISM->SetStaticMesh(CatConfig.Mesh.Get());
 		}
 
+		TargetHISM->SetCollisionObjectType(CatConfig.CollisionObjectType);
+
 		if (!FAGVMapRenderer::PreparePointInstances(TargetHISM, Mat, bCollision, BuildError))
 		{
 			OutError = FText::FromString(BuildError);
@@ -1540,6 +1542,8 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 		{
 			TargetHISM->SetStaticMesh(CatConfig.Mesh.Get());
 		}
+
+		TargetHISM->SetCollisionObjectType(CatConfig.CollisionObjectType);
 
 		int32 SpawnedCount = 0;
 		if (!FAGVMapRenderer::ApplyPointInstances(TargetHISM, *CatTransforms, Mat, SpawnedCount, RebuildError))
