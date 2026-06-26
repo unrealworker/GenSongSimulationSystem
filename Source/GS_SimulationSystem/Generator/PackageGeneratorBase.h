@@ -145,6 +145,15 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
 	int32 PalletType = 1;
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
+	bool bCanGenerateAGVTask = true;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
+	int32 TaskGenerateFrequencyPerHour = 720;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
+	int32 MaxTaskCount = 30;
+
 	UPROPERTY(BlueprintReadWrite, Category="PackageGenerator")
 	float TimeDilationScale = 1.0f;
 

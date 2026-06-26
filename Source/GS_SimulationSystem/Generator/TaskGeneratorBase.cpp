@@ -21,6 +21,13 @@ ATaskGeneratorBase::ATaskGeneratorBase()
 
 void ATaskGeneratorBase::Start()
 {
+	if (GetWorld())
+	{
+		TaskGenerateElapsedSeconds = 0.0f;
+		LastTaskGenerateRealTimeSeconds = GetWorld()->GetTimeSeconds();
+		LastTaskGenerateTimeSeconds.Empty();
+	}
+
 	RefreshPackageGenerators();
 
 	if (AGSS_GameModeBase* GameMode = GetWorld() ? Cast<AGSS_GameModeBase>(GetWorld()->GetAuthGameMode()) : nullptr)
@@ -38,7 +45,7 @@ void ATaskGeneratorBase::Start()
 		GenerateTimerHandle,
 		this,
 		&ATaskGeneratorBase::HandleGenerateTimerTick,
-		FMath::Max(GenerateIntervalSeconds, KINDA_SMALL_NUMBER),
+		1.0f,
 		true);
 }
 
@@ -123,6 +130,7 @@ void ATaskGeneratorBase::ClearAllTasks()
 {
 	WaitingTaskPool.Empty();
 	WaitingTaskPackageGenerators.Empty();
+	LastTaskGenerateTimeSeconds.Empty();
 
 	RefreshPackageGenerators();
 	for (APackageGeneratorBase* PackageGenerator : PackageGenerators)
@@ -153,6 +161,10 @@ void ATaskGeneratorBase::RefreshPackageGenerators()
 	for (TActorIterator<APackageGeneratorBase> It(GetWorld()); It; ++It)
 	{
 		PackageGenerators.Add(*It);
+		if (!LastTaskGenerateTimeSeconds.Contains(*It))
+		{
+			LastTaskGenerateTimeSeconds.Add(*It, TaskGenerateElapsedSeconds);
+		}
 	}
 }
 
@@ -190,6 +202,11 @@ TArray<AActor*> ATaskGeneratorBase::GetTaskEndPoints() const
 
 bool ATaskGeneratorBase::ShouldUseAsPackageGenerator(const APackageGeneratorBase* PackageGenerator) const
 {
+	if (!IsValid(PackageGenerator))
+	{
+		return false;
+	}
+
 	const APackageGenerator_FixedNumTaskEndPoint* CompoundGenerator = Cast<APackageGenerator_FixedNumTaskEndPoint>(PackageGenerator);
 	return !CompoundGenerator || CompoundGenerator->IsPackageGeneratorModeActive();
 }
@@ -198,6 +215,47 @@ bool ATaskGeneratorBase::ShouldUseAsTaskEndPoint(const AActor* TaskEndPointActor
 {
 	const APackageGenerator_FixedNumTaskEndPoint* CompoundEndPoint = Cast<APackageGenerator_FixedNumTaskEndPoint>(TaskEndPointActor);
 	return !CompoundEndPoint || CompoundEndPoint->IsTaskEndPointModeActive();
+}
+
+bool ATaskGeneratorBase::IsTaskGenerateIntervalReady(const APackageGeneratorBase* PackageGenerator) const
+{
+	if (!IsValid(PackageGenerator))
+	{
+		return false;
+	}
+
+	const float* LastGenerateTimeSeconds = LastTaskGenerateTimeSeconds.Find(PackageGenerator);
+	return LastGenerateTimeSeconds == nullptr ||
+		TaskGenerateElapsedSeconds - *LastGenerateTimeSeconds >= GetTaskGenerateIntervalSeconds(PackageGenerator);
+}
+
+float ATaskGeneratorBase::GetTaskGenerateIntervalSeconds(const APackageGeneratorBase* PackageGenerator) const
+{
+	if (!IsValid(PackageGenerator) || PackageGenerator->TaskGenerateFrequencyPerHour <= 0)
+	{
+		return TNumericLimits<float>::Max();
+	}
+
+	return 3600.0f / static_cast<float>(PackageGenerator->TaskGenerateFrequencyPerHour);
+}
+
+float ATaskGeneratorBase::GetCurrentTimeFactor() const
+{
+	const AGSS_GameModeBase* GameMode = GetWorld() ? Cast<AGSS_GameModeBase>(GetWorld()->GetAuthGameMode()) : nullptr;
+	return IsValid(GameMode) ? GameMode->GetTimeFactor() : 1.0f;
+}
+
+void ATaskGeneratorBase::UpdateTaskGenerateElapsedSeconds()
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+
+	const float CurrentRealTimeSeconds = GetWorld()->GetTimeSeconds();
+	const float DeltaRealTimeSeconds = FMath::Max(CurrentRealTimeSeconds - LastTaskGenerateRealTimeSeconds, 0.0f);
+	TaskGenerateElapsedSeconds += DeltaRealTimeSeconds * GetCurrentTimeFactor();
+	LastTaskGenerateRealTimeSeconds = CurrentRealTimeSeconds;
 }
 
 void ATaskGeneratorBase::EnsureTaskEndPointStrategyObj()
@@ -222,6 +280,8 @@ void ATaskGeneratorBase::EnsureTaskEndPointStrategyObj()
 }
 void ATaskGeneratorBase::HandleGenerateTimerTick()
 {
+	UpdateTaskGenerateElapsedSeconds();
+
 	for (APackageGeneratorBase* PackageGenerator : PackageGenerators)
 	{
 		if (!CanCreateTaskForGenerator(PackageGenerator))
@@ -231,11 +291,12 @@ void ATaskGeneratorBase::HandleGenerateTimerTick()
 
 		const int32 AvailablePackageNumber = PackageGenerator->GetExpectantPackageNumber() - GetWaitingTransportPackageNumberForGenerator(PackageGenerator);
 		const int32 CurrentTransportPackageNumber = FMath::Min(TransportPackageNumber, AvailablePackageNumber);
-		GetTaskEndPoint();
-		const FPackageTransportTask NewTask = BuildWaitingTask(PackageGenerator, TaskEndPoint, CurrentTransportPackageNumber);
+		const int32 CurrentTaskEndPoint = GetTaskEndPoint();
+		const FPackageTransportTask NewTask = BuildWaitingTask(PackageGenerator, CurrentTaskEndPoint, CurrentTransportPackageNumber);
 		WaitingTaskPool.Add(NewTask.TaskID, NewTask);
 		WaitingTaskPackageGenerators.Add(NewTask.TaskID, PackageGenerator);
-		BroadcastTaskGenerated(NewTask);
+		LastTaskGenerateTimeSeconds.Add(PackageGenerator, TaskGenerateElapsedSeconds);
+		BroadcastTaskGenerated(NewTask, PackageGenerator->bCanGenerateAGVTask);
 	}
 }
 
@@ -251,12 +312,17 @@ bool ATaskGeneratorBase::CanCreateTaskForGenerator(const APackageGeneratorBase* 
 		return false;
 	}
 
+	if (!IsTaskGenerateIntervalReady(PackageGenerator))
+	{
+		return false;
+	}
+
 	const int32 WaitingTransportPackageNumber = GetWaitingTransportPackageNumberForGenerator(PackageGenerator);
 	const int32 AvailablePackageNumber = PackageGenerator->GetExpectantPackageNumber() - WaitingTransportPackageNumber;
 	const int32 CurrentTransportPackageNumber = FMath::Min(TransportPackageNumber, AvailablePackageNumber);
 	const int32 CurrentTaskCount = PackageGenerator->GetPackageTaskPool().Num() + GetWaitingTaskCountForGenerator(PackageGenerator);
 	return PackageGenerator->CanAcceptPackageTask(CurrentTransportPackageNumber) &&
-		CurrentTaskCount < MaxTaskCountPerPackageGenerator;
+		CurrentTaskCount < PackageGenerator->MaxTaskCount;
 }
 
 int32 ATaskGeneratorBase::GetWaitingTaskCountForGenerator(const APackageGeneratorBase* PackageGenerator) const
@@ -307,7 +373,7 @@ FPackageTransportTask ATaskGeneratorBase::BuildWaitingTask(const APackageGenerat
 	return NewTask;
 }
 
-void ATaskGeneratorBase::BroadcastTaskGenerated(const FPackageTransportTask& GeneratedTask)
+void ATaskGeneratorBase::BroadcastTaskGenerated(const FPackageTransportTask& GeneratedTask, bool bGenerateAGVTask)
 {
-	OnTaskGenerated.Broadcast(GeneratedTask);
+	OnTaskGenerated.Broadcast(GeneratedTask, bGenerateAGVTask);
 }

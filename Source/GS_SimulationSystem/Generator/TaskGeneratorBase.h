@@ -11,7 +11,7 @@
 class ATaskEndPointBase;
 class UTEP_StrategyObjBase;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTaskGeneratorTaskGenerated, const FPackageTransportTask&, GeneratedTask);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTaskGeneratorTaskGenerated, const FPackageTransportTask&, GeneratedTask, bool, bGenerateAGVTask);
 
 //任务终点策略
 UENUM(BlueprintType)
@@ -51,19 +51,10 @@ public:
 	void ClearAllTasks();
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
-	float GenerateIntervalSeconds = 5.0f;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
 	int32 TransportPackageNumber = 1;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
-	int32 TaskEndPoint = 0;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
 	EGSS_TaskEndPointStrategy TaskEndPointStrategy = EGSS_TaskEndPointStrategy::Order;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
-	int32 MaxTaskCountPerPackageGenerator = 30;
 
 	UPROPERTY(BlueprintReadOnly, Category="TaskGenerator")
 	TArray<TObjectPtr<APackageGeneratorBase>> PackageGenerators;
@@ -84,6 +75,10 @@ private:
 	TArray<AActor*> GetTaskEndPoints() const;
 	bool ShouldUseAsPackageGenerator(const APackageGeneratorBase* PackageGenerator) const;
 	bool ShouldUseAsTaskEndPoint(const AActor* TaskEndPointActor) const;
+	bool IsTaskGenerateIntervalReady(const APackageGeneratorBase* PackageGenerator) const;
+	float GetTaskGenerateIntervalSeconds(const APackageGeneratorBase* PackageGenerator) const;
+	float GetCurrentTimeFactor() const;
+	void UpdateTaskGenerateElapsedSeconds();
 	UFUNCTION()
 	void HandleFlowStateChanged(EGSS_FlowState NewFlowState);
 	// 确保当前任务终点策略对象已创建，并与枚举配置一致。
@@ -96,7 +91,7 @@ private:
 	int32 GetWaitingTaskCountForGenerator(const APackageGeneratorBase* PackageGenerator) const;
 	int32 GetWaitingTransportPackageNumberForGenerator(const APackageGeneratorBase* PackageGenerator) const;
 	FPackageTransportTask BuildWaitingTask(const APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber);
-	void BroadcastTaskGenerated(const FPackageTransportTask& GeneratedTask);
+	void BroadcastTaskGenerated(const FPackageTransportTask& GeneratedTask, bool bGenerateAGVTask);
 
 	FTimerHandle GenerateTimerHandle;
 
@@ -109,6 +104,12 @@ private:
 	UPROPERTY()
 	int32 NextTaskID = 1;
 
+	int32 TaskEndPoint = 0;
+
 	UPROPERTY()
 	TMap<int32, TObjectPtr<APackageGeneratorBase>> WaitingTaskPackageGenerators;
+
+	TMap<TWeakObjectPtr<APackageGeneratorBase>, float> LastTaskGenerateTimeSeconds;
+	float TaskGenerateElapsedSeconds = 0.0f;
+	float LastTaskGenerateRealTimeSeconds = 0.0f;
 };
