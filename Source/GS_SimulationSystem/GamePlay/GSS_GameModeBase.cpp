@@ -50,6 +50,8 @@ void AGSS_GameModeBase::SetFlowState(EGSS_FlowState NewFlowState)
 {
 	if (FlowState == NewFlowState)
 	{
+		//没改变但也要广播
+		NotifyFlowStateReceivers(FlowState);
 		return;
 	}
 

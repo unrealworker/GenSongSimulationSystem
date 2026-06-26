@@ -18,6 +18,6 @@ class GS_SIMULATIONSYSTEM_API IFlowStateReceiverInterface
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="GS|Flow")
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="GSS|Flow", meta = (ForceAsFunction))
 	void ReceiveFlowStateChanged(EGSS_FlowState NewFlowState);
 };
