@@ -5,11 +5,17 @@
 
 #include "TimerManager.h"
 
-void APackageGenerator_FixedTiming::InitGenerator(float DurationSeconds, int32 InPalletType)
+void APackageGenerator_FixedTiming::InitGenerator(
+	float DurationSeconds,
+	int32 InPalletType,
+	int32 InTaskGenerateFrequencyPerHour,
+	EGSS_PackageTaskType InPackageTaskType)
 {
 	CountdownDurationSeconds = FMath::Max(DurationSeconds, 0.0f);
 	RemovedPackageCount = 0;
 	bHasFinished = false;
+	SetTaskGenerateFrequencyPerHour(InTaskGenerateFrequencyPerHour);
+	SetPackageTaskType(InPackageTaskType);
 
 	InitializeGeneratorState(0, 0, InPalletType);
 }

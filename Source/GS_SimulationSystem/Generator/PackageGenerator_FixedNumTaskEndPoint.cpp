@@ -84,7 +84,7 @@ void APackageGenerator_FixedNumTaskEndPoint::HandlePackageCountChanged()
 	}
 }
 
-void APackageGenerator_FixedNumTaskEndPoint::HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask)
+void APackageGenerator_FixedNumTaskEndPoint::HandlePackageTaskExecuted(UPackageTaskBase* ExecutedTask)
 {
 	if (IsPackageGeneratorModeActive())
 	{

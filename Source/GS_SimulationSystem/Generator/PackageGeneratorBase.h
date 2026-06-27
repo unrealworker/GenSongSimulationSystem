@@ -5,39 +5,16 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "../Interface/EditorActorCustomParamInterface.h"
+#include "PackageTask/PackageTaskBase.h"
 #include "PackageGeneratorBase.generated.h"
 
 class USphereComponent;
+class UPackageTaskBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageGeneratorFinished, float, ElapsedTime, int32, PackageCount);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageNumberChanged, int32, PreviousPackageNumber, int32, CurrentPackageNumber);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageTaskNumberChanged, int32, PreviousTaskNumber, int32, CurrentTaskNumber);
-
-USTRUCT(BlueprintType)
-struct FPackageTransportTask
-{
-	GENERATED_BODY()
-	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="PackageTask")
-	int32 TaskID = 0;
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="PackageTask")
-	int32 TaskType = 2;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
-	int32 StartPoint = 1000;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
-	int32 StartMapId = 0;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
-	int32 EndPoint = 0;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
-	int32 EndMapId = 0;
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
-	int32 TransportPackageNumber = 0;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask")
-	int32 PalletType = 1;
-};
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPackageTaskCreated, const FPackageTransportTask&, CreatedTask);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPackageTaskCreated, UPackageTaskBase*, CreatedTask);
 
 UCLASS(Abstract)
 class GS_SIMULATIONSYSTEM_API APackageGeneratorBase : public AActor,public IEditorActorCustomParamInterface
@@ -48,9 +25,20 @@ public:
 	// 货物生成器公共基类：负责共享状态、模拟时间和公共事件。
 	APackageGeneratorBase();
 
-	// 设置模拟时间缩放系数，供各子类的时间逻辑使用。
+	// 设置模拟时间缩放系数，供各子类的时间逻辑使用。运行时会自动同步 GameMode 的 TimeFactor。
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	virtual void SetTimeDilationScale(float NewTimeDilationScale = 1.0f);
+
+	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
+	void SetTaskGenerationEnabled(bool bNewTaskGenerationEnabled);
+	UFUNCTION(BlueprintPure, Category="PackageGenerator")
+	bool GetTaskGenerationEnabled();
+
+	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
+	void SetTaskGenerateFrequencyPerHour(int32 NewTaskGenerateFrequencyPerHour);
+
+	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
+	void SetPackageTaskType(EGSS_PackageTaskType NewPackageTaskType);
 
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	void SetOverlapSphereRadius(float NewRadius);
@@ -76,20 +64,27 @@ public:
 
 	// Returns all pending package transport tasks on this generator.
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
-	TMap<int32, FPackageTransportTask> GetPackageTaskPool() const;
+	TMap<int32, UPackageTaskBase*> GetPackageTaskPool() const;
 
-	// Adds a task and reserves packages from the expectant count. Returns -1 if creation fails.
+	// Builds and adds a task using this generator's configured PackageTaskType.
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
-	int32 CreatePackageTask(int32 EndPoint, int32 TransportPackageNumber);
+	UPackageTaskBase* CreatePackageTask(int32 TransportPackageNumber, int32 EndPoint = 0);
 
 	// Adds an externally created task and reserves packages from the expectant count.
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
-	bool AddPackageTask(const FPackageTransportTask& NewTask);
+	bool AddPackageTask(UPackageTaskBase* NewTask);
+
+	UPackageTaskBase* BuildPackageTask(int32 TaskID, int32 TransportPackageNumber, int32 EndPoint = 0);
+	void RecyclePackageTask(UPackageTaskBase* Task);
 
 	// 判断当前货物生成器自身是否可以接收指定数量的运输任务，子类可重写扩展条件。
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="PackageGenerator")
 	bool CanAcceptPackageTask(int32 TransportPackageNumber) const;
 	virtual bool CanAcceptPackageTask_Implementation(int32 TransportPackageNumber) const;
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="PackageGenerator")
+	bool CanGeneratePackageTask(int32 TransportPackageNumber, int32 WaitingTransportPackageNumber, int32 WaitingTaskCount, int32 ActiveTaskCount) const;
+	virtual bool CanGeneratePackageTask_Implementation(int32 TransportPackageNumber, int32 WaitingTransportPackageNumber, int32 WaitingTaskCount, int32 ActiveTaskCount) const;
 
 	// Executes the first matched task and removes the real packages.
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
@@ -104,7 +99,7 @@ public:
 
 	// 找到具有相同运输包裹数量的第一项任务。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
-	bool MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, FPackageTransportTask& OutTask) const;
+	bool MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, UPackageTaskBase*& OutTask) const;
 
 	// 返回当前生成器是否已经完成初始化。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
@@ -146,19 +141,25 @@ public:
 	int32 PalletType = 1;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
-	bool bCanGenerateAGVTask = true;
+	EGSS_PackageTaskType PackageTaskType = EGSS_PackageTaskType::AGV;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
+	int32 TaskType = 2;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
+	bool bEnableTaskGeneration = true;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
 	int32 TaskGenerateFrequencyPerHour = 720;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
-	int32 MaxTaskCount = 30;
+	int32 MaxTaskCount = 10;
 
 	UPROPERTY(BlueprintReadWrite, Category="PackageGenerator")
 	float TimeDilationScale = 1.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="PackageGenerator")
-	TMap<int32, FPackageTransportTask> PackageTaskPool;
+	TMap<int32, TObjectPtr<UPackageTaskBase>> PackageTaskPool;
 
 protected:
 	// 处理基类启动时的公共逻辑。
@@ -182,9 +183,9 @@ protected:
 	virtual void HandlePackageCountChanged();
 	void BroadcastPackageNumberChanged(int32 PreviousPackageNumber, int32 CurrentPackageNumber);
 	void BroadcastPackageTaskNumberChanged(int32 PreviousTaskNumber, int32 CurrentTaskNumber);
-	void BroadcastPackageTaskCreated(const FPackageTransportTask& CreatedTask);
+	void BroadcastPackageTaskCreated(UPackageTaskBase* CreatedTask);
 	// Called after a task has removed real packages.
-	virtual void HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask);
+	virtual void HandlePackageTaskExecuted(UPackageTaskBase* ExecutedTask);
 	// 时间缩放系数变化后回调，供子类重算时间相关逻辑。
 	virtual void HandleTimeDilationScaleChanged();
 	// 广播公共完成事件，并附带当前模拟耗时和数量信息。
@@ -202,6 +203,17 @@ protected:
 	int32 NextPackageTaskKey = 0;
 
 	int32 GetTotalTaskTransportPackageNumber() const;
+	int32 GeneratePackageTaskID();
+	float GetGameModeTimeFactor() const;
+	void SyncTimeDilationScaleWithGameMode();
+	UPackageTaskBase* AcquirePackageTask(EGSS_PackageTaskType InPackageTaskType);
+	void AddPackageTaskToReusablePool(UPackageTaskBase* Task);
+
+	UPROPERTY()
+	TArray<TObjectPtr<UPackageTaskBase>> ReusableAGVTaskPool;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UPackageTaskBase>> ReusableStackerCraneTaskPool;
 	
 public:
 	// 在初始化后每帧推进公共模拟时间。

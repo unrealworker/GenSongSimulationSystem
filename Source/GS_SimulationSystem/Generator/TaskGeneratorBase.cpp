@@ -99,8 +99,8 @@ int32 ATaskGeneratorBase::GetTaskEndPoint()
 
 bool ATaskGeneratorBase::ConfirmGenerateTask(int32 TaskID)
 {
-	const FPackageTransportTask* WaitingTask = WaitingTaskPool.Find(TaskID);
-	if (!WaitingTask)
+	TObjectPtr<UPackageTaskBase>* WaitingTask = WaitingTaskPool.Find(TaskID);
+	if (!WaitingTask || !IsValid(*WaitingTask))
 	{
 		return false;
 	}
@@ -116,11 +116,12 @@ bool ATaskGeneratorBase::ConfirmGenerateTask(int32 TaskID)
 		return false;
 	}
 
-	if (!(*PackageGenerator)->AddPackageTask(*WaitingTask))
+	if (!(*PackageGenerator)->AddPackageTask(WaitingTask->Get()))
 	{
 		return false;
 	}
-
+	
+	BroadcastTaskConfirmed(WaitingTask->Get());
 	WaitingTaskPool.Remove(TaskID);
 	WaitingTaskPackageGenerators.Remove(TaskID);
 	return true;
@@ -128,6 +129,15 @@ bool ATaskGeneratorBase::ConfirmGenerateTask(int32 TaskID)
 
 void ATaskGeneratorBase::ClearAllTasks()
 {
+	for (const TPair<int32, TObjectPtr<UPackageTaskBase>>& WaitingTaskPair : WaitingTaskPool)
+	{
+		TObjectPtr<APackageGeneratorBase>* PackageGenerator = WaitingTaskPackageGenerators.Find(WaitingTaskPair.Key);
+		if (PackageGenerator && IsValid(*PackageGenerator))
+		{
+			(*PackageGenerator)->RecyclePackageTask(WaitingTaskPair.Value.Get());
+		}
+	}
+
 	WaitingTaskPool.Empty();
 	WaitingTaskPackageGenerators.Empty();
 	LastTaskGenerateTimeSeconds.Empty();
@@ -202,7 +212,7 @@ TArray<AActor*> ATaskGeneratorBase::GetTaskEndPoints() const
 
 bool ATaskGeneratorBase::ShouldUseAsPackageGenerator(const APackageGeneratorBase* PackageGenerator) const
 {
-	if (!IsValid(PackageGenerator))
+	if (!IsValid(PackageGenerator) || !PackageGenerator->bEnableTaskGeneration)
 	{
 		return false;
 	}
@@ -258,6 +268,16 @@ void ATaskGeneratorBase::UpdateTaskGenerateElapsedSeconds()
 	LastTaskGenerateRealTimeSeconds = CurrentRealTimeSeconds;
 }
 
+bool ATaskGeneratorBase::DoesTaskTypeNeedEndPoint(EGSS_PackageTaskType InPackageTaskType) const
+{
+	return InPackageTaskType == EGSS_PackageTaskType::AGV;
+}
+
+int32 ATaskGeneratorBase::ResolveTaskEndPointForTaskType(EGSS_PackageTaskType InPackageTaskType)
+{
+	return DoesTaskTypeNeedEndPoint(InPackageTaskType) ? GetTaskEndPoint() : 0;
+}
+
 void ATaskGeneratorBase::EnsureTaskEndPointStrategyObj()
 {
 	if (CachedTaskEndPointStrategy == TaskEndPointStrategy && IsValid(TaskEndPointStrategyObj))
@@ -291,12 +311,22 @@ void ATaskGeneratorBase::HandleGenerateTimerTick()
 
 		const int32 AvailablePackageNumber = PackageGenerator->GetExpectantPackageNumber() - GetWaitingTransportPackageNumberForGenerator(PackageGenerator);
 		const int32 CurrentTransportPackageNumber = FMath::Min(TransportPackageNumber, AvailablePackageNumber);
-		const int32 CurrentTaskEndPoint = GetTaskEndPoint();
-		const FPackageTransportTask NewTask = BuildWaitingTask(PackageGenerator, CurrentTaskEndPoint, CurrentTransportPackageNumber);
-		WaitingTaskPool.Add(NewTask.TaskID, NewTask);
-		WaitingTaskPackageGenerators.Add(NewTask.TaskID, PackageGenerator);
+		const int32 CurrentTaskEndPoint = ResolveTaskEndPointForTaskType(PackageGenerator->PackageTaskType);
+		UPackageTaskBase* NewTask = BuildWaitingTask(PackageGenerator, CurrentTaskEndPoint, CurrentTransportPackageNumber);
+		if (!IsValid(NewTask))
+		{
+			continue;
+		}
+		
+		WaitingTaskPool.Add(NewTask->GetTaskID(), NewTask);
+		WaitingTaskPackageGenerators.Add(NewTask->GetTaskID(), PackageGenerator);
 		LastTaskGenerateTimeSeconds.Add(PackageGenerator, TaskGenerateElapsedSeconds);
-		BroadcastTaskGenerated(NewTask, PackageGenerator->bCanGenerateAGVTask);
+		BroadcastTaskGenerated(NewTask);
+
+		if (bAutoConfirmGeneratedTask)
+		{
+			ConfirmGenerateTask(NewTask->GetTaskID());
+		}
 	}
 }
 
@@ -318,11 +348,11 @@ bool ATaskGeneratorBase::CanCreateTaskForGenerator(const APackageGeneratorBase* 
 	}
 
 	const int32 WaitingTransportPackageNumber = GetWaitingTransportPackageNumberForGenerator(PackageGenerator);
-	const int32 AvailablePackageNumber = PackageGenerator->GetExpectantPackageNumber() - WaitingTransportPackageNumber;
-	const int32 CurrentTransportPackageNumber = FMath::Min(TransportPackageNumber, AvailablePackageNumber);
-	const int32 CurrentTaskCount = PackageGenerator->GetPackageTaskPool().Num() + GetWaitingTaskCountForGenerator(PackageGenerator);
-	return PackageGenerator->CanAcceptPackageTask(CurrentTransportPackageNumber) &&
-		CurrentTaskCount < PackageGenerator->MaxTaskCount;
+	return PackageGenerator->CanGeneratePackageTask(
+		TransportPackageNumber,
+		WaitingTransportPackageNumber,
+		GetWaitingTaskCountForGenerator(PackageGenerator),
+		PackageGenerator->GetPackageTaskPool().Num());
 }
 
 int32 ATaskGeneratorBase::GetWaitingTaskCountForGenerator(const APackageGeneratorBase* PackageGenerator) const
@@ -349,31 +379,34 @@ int32 ATaskGeneratorBase::GetWaitingTransportPackageNumberForGenerator(const APa
 			continue;
 		}
 
-		const FPackageTransportTask* WaitingTask = WaitingTaskPool.Find(WaitingTaskPackageGenerator.Key);
-		if (WaitingTask)
+		UPackageTaskBase* WaitingTask = WaitingTaskPool.FindRef(WaitingTaskPackageGenerator.Key);
+		if (IsValid(WaitingTask))
 		{
-			WaitingTransportPackageNumber += FMath::Max(WaitingTask->TransportPackageNumber, 0);
+			WaitingTransportPackageNumber += FMath::Max(WaitingTask->GetTransportPackageNumber(), 0);
 		}
 	}
 
 	return WaitingTransportPackageNumber;
 }
 
-FPackageTransportTask ATaskGeneratorBase::BuildWaitingTask(const APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber)
+UPackageTaskBase* ATaskGeneratorBase::BuildWaitingTask(APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber)
 {
-	FPackageTransportTask NewTask;
-	NewTask.TaskID = static_cast<int32>(FDateTime::Now().ToUnixTimestamp()) + NextTaskID++;
-	NewTask.StartPoint = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint);
-	NewTask.StartMapId = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
-	NewTask.EndPoint = EndPoint;
-	NewTask.EndMapId = PackageGenerator->FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
-	NewTask.TransportPackageNumber = CurrentTransportPackageNumber;
-	NewTask.PalletType = PackageGenerator->PalletType;
-
-	return NewTask;
+	return IsValid(PackageGenerator)
+		? PackageGenerator->BuildPackageTask(GenerateTaskID(), CurrentTransportPackageNumber, EndPoint)
+		: nullptr;
 }
 
-void ATaskGeneratorBase::BroadcastTaskGenerated(const FPackageTransportTask& GeneratedTask, bool bGenerateAGVTask)
+void ATaskGeneratorBase::BroadcastTaskGenerated(UPackageTaskBase* GeneratedTask)
 {
-	OnTaskGenerated.Broadcast(GeneratedTask, bGenerateAGVTask);
+	OnTaskGenerated.Broadcast(GeneratedTask);
+}
+
+void ATaskGeneratorBase::BroadcastTaskConfirmed(UPackageTaskBase* ConfirmedTask)
+{
+	OnTaskConfirmed.Broadcast(ConfirmedTask);
+}
+
+int32 ATaskGeneratorBase::GenerateTaskID()
+{
+	return static_cast<int32>(FDateTime::Now().ToUnixTimestamp()) + NextTaskID++;
 }

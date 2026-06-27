@@ -10,13 +10,17 @@ void APackageGenerator_FixedNum::InitGenerator(
 	int32 NowPakNumber,
 	float TimeInterval,
 	int32 IncreaseCount,
-	int32 InPalletType)
+	int32 InPalletType,
+	int32 InTaskGenerateFrequencyPerHour,
+	EGSS_PackageTaskType InPackageTaskType)
 {
 	const int32 SanitizedMaxPackageNumber = FMath::Max(MaxPakNumber, 0);
 
 	IncreaseIntervalSeconds = FMath::Max(TimeInterval, KINDA_SMALL_NUMBER);
 	IncreasePackageCount = FMath::Max(IncreaseCount, 0);
 	RemovedPackageCount = 0;
+	SetTaskGenerateFrequencyPerHour(InTaskGenerateFrequencyPerHour);
+	SetPackageTaskType(InPackageTaskType);
 
 	InitializeGeneratorState(
 		SanitizedMaxPackageNumber,
@@ -75,10 +79,13 @@ void APackageGenerator_FixedNum::HandlePackageCountChanged()
 	UpdateOverflowTimer();
 }
 
-void APackageGenerator_FixedNum::HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask)
+void APackageGenerator_FixedNum::HandlePackageTaskExecuted(UPackageTaskBase* ExecutedTask)
 {
 	Super::HandlePackageTaskExecuted(ExecutedTask);
-	RemovedPackageCount += ExecutedTask.TransportPackageNumber;
+	if (IsValid(ExecutedTask))
+	{
+		RemovedPackageCount += ExecutedTask->GetTransportPackageNumber();
+	}
 }
 
 void APackageGenerator_FixedNum::HandleTimeDilationScaleChanged()

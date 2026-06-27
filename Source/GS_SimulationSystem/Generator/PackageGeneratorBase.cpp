@@ -4,8 +4,11 @@
 #include "PackageGeneratorBase.h"
 #include "Components/SphereComponent.h"
 #include "../Components/EditorActorParamComponent.h"
+#include "../GamePlay/GSS_GameModeBase.h"
 #include "GS_SimulationSystem/GSS_EditorActorParamKeys.h"
 #include "GS_SimulationSystem/Library/GSSS_FunctionLibrary.h"
+#include "PackageTask/PackageTask_AGV.h"
+#include "PackageTask/PackageTask_StackerCrane.h"
 
 // Sets default values
 APackageGeneratorBase::APackageGeneratorBase()
@@ -39,9 +42,19 @@ void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, i
 	ExpectantPackageNumber = InNowPackageNumber;
 	PalletType = InPalletType;
 	const int32 PreviousTaskNumber = PackageTaskPool.Num();
-	PackageTaskPool.Empty();
+	if (PreviousTaskNumber > 0)
+	{
+		TArray<TObjectPtr<UPackageTaskBase>> RemovedTasks;
+		PackageTaskPool.GenerateValueArray(RemovedTasks);
+		PackageTaskPool.Empty();
+		for (const TObjectPtr<UPackageTaskBase>& RemovedTask : RemovedTasks)
+		{
+			RecyclePackageTask(RemovedTask.Get());
+		}
+	}
 	NextPackageTaskKey = 0;
 
+	SyncTimeDilationScaleWithGameMode();
 	HandleGeneratorInitialized();
 	HandlePackageCountChanged();
 	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
@@ -77,8 +90,34 @@ void APackageGeneratorBase::SetNowPackageNumberAfterTaskExecution(int32 InNowPac
 
 void APackageGeneratorBase::SetTimeDilationScale(float NewTimeDilationScale)
 {
-	TimeDilationScale = FMath::Max(NewTimeDilationScale, 0.0f);
+	const float SanitizedTimeDilationScale = FMath::Max(NewTimeDilationScale, 0.0f);
+	if (FMath::IsNearlyEqual(TimeDilationScale, SanitizedTimeDilationScale))
+	{
+		return;
+	}
+
+	TimeDilationScale = SanitizedTimeDilationScale;
 	HandleTimeDilationScaleChanged();
+}
+
+void APackageGeneratorBase::SetTaskGenerationEnabled(bool bNewTaskGenerationEnabled)
+{
+	bEnableTaskGeneration = bNewTaskGenerationEnabled;
+}
+
+bool APackageGeneratorBase::GetTaskGenerationEnabled()
+{
+	return bEnableTaskGeneration;
+}
+
+void APackageGeneratorBase::SetTaskGenerateFrequencyPerHour(int32 NewTaskGenerateFrequencyPerHour)
+{
+	TaskGenerateFrequencyPerHour = FMath::Max(NewTaskGenerateFrequencyPerHour, 0);
+}
+
+void APackageGeneratorBase::SetPackageTaskType(EGSS_PackageTaskType NewPackageTaskType)
+{
+	PackageTaskType = NewPackageTaskType;
 }
 
 void APackageGeneratorBase::SetOverlapSphereRadius(float NewRadius)
@@ -118,52 +157,97 @@ int32 APackageGeneratorBase::GetExpectantPackageNumber() const
 	return ExpectantPackageNumber;
 }
 
-TMap<int32, FPackageTransportTask> APackageGeneratorBase::GetPackageTaskPool() const
+TMap<int32, UPackageTaskBase*> APackageGeneratorBase::GetPackageTaskPool() const
 {
-	return PackageTaskPool;
+	TMap<int32, UPackageTaskBase*> Result;
+	for (const TPair<int32, TObjectPtr<UPackageTaskBase>>& TaskPair : PackageTaskPool)
+	{
+		Result.Add(TaskPair.Key, TaskPair.Value.Get());
+	}
+
+	return Result;
 }
 
-int32 APackageGeneratorBase::CreatePackageTask(int32 EndPoint, int32 TransportPackageNumber)
+UPackageTaskBase* APackageGeneratorBase::CreatePackageTask(int32 TransportPackageNumber, int32 EndPoint)
 {
 	if (!CanAcceptPackageTask(TransportPackageNumber))
 	{
-		return -1;
+		return nullptr;
 	}
 
-	FPackageTransportTask NewTask;
-	NewTask.StartPoint = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint);
-	NewTask.StartMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
-	NewTask.EndPoint = EndPoint;
-	NewTask.EndMapId = FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode);
-	NewTask.TransportPackageNumber = TransportPackageNumber;
-	NewTask.PalletType = PalletType;
-	NewTask.TaskID = NextPackageTaskKey;
+	UPackageTaskBase* NewTask = BuildPackageTask(GeneratePackageTaskID(), TransportPackageNumber, EndPoint);
+	if (!AddPackageTask(NewTask))
+	{
+		RecyclePackageTask(NewTask);
+		return nullptr;
+	}
 
-	const int32 PreviousTaskNumber = PackageTaskPool.Num();
-	const int32 TaskKey = NextPackageTaskKey++;
-	PackageTaskPool.Add(TaskKey, NewTask);
-	ExpectantPackageNumber -= TransportPackageNumber;
-	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
-	BroadcastPackageTaskCreated(NewTask);
-
-	return TaskKey;
+	return NewTask;
 }
 
-bool APackageGeneratorBase::AddPackageTask(const FPackageTransportTask& NewTask)
+bool APackageGeneratorBase::AddPackageTask(UPackageTaskBase* NewTask)
 {
-	if (!CanAcceptPackageTask(NewTask.TransportPackageNumber))
+	if (!IsValid(NewTask) || PackageTaskPool.Contains(NewTask->GetTaskID()) || !CanAcceptPackageTask(NewTask->GetTransportPackageNumber()))
 	{
 		return false;
 	}
 
 	const int32 PreviousTaskNumber = PackageTaskPool.Num();
-	const int32 TaskKey = NextPackageTaskKey++;
-	PackageTaskPool.Add(TaskKey, NewTask);
-	ExpectantPackageNumber -= NewTask.TransportPackageNumber;
+	PackageTaskPool.Add(NewTask->GetTaskID(), NewTask);
+	ExpectantPackageNumber -= NewTask->GetTransportPackageNumber();
 	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
 	BroadcastPackageTaskCreated(NewTask);
 
 	return true;
+}
+
+UPackageTaskBase* APackageGeneratorBase::BuildPackageTask(int32 TaskID, int32 TransportPackageNumber, int32 EndPoint)
+{
+	UPackageTaskBase* NewTask = AcquirePackageTask(PackageTaskType);
+	if (!IsValid(NewTask))
+	{
+		return nullptr;
+	}
+
+	switch (PackageTaskType)
+	{
+	case EGSS_PackageTaskType::StackerCrane:
+		if (UPackageTask_StackerCrane* StackerCraneTask = Cast<UPackageTask_StackerCrane>(NewTask))
+		{
+			StackerCraneTask->InitializeStackerCraneTask(TaskID, TaskType, TransportPackageNumber, PalletType);
+			return StackerCraneTask;
+		}
+		break;
+	case EGSS_PackageTaskType::AGV:
+	default:
+		if (UPackageTask_AGV* AGVTask = Cast<UPackageTask_AGV>(NewTask))
+		{
+			AGVTask->InitializeAGVTask(
+				TaskID,
+				TaskType,
+				FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint),
+				FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode),
+				EndPoint,
+				FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode),
+				TransportPackageNumber,
+				PalletType);
+			return AGVTask;
+		}
+		break;
+	}
+
+	RecyclePackageTask(NewTask);
+	return nullptr;
+}
+
+void APackageGeneratorBase::RecyclePackageTask(UPackageTaskBase* Task)
+{
+	if (!IsValid(Task))
+	{
+		return;
+	}
+
+	AddPackageTaskToReusablePool(Task);
 }
 
 bool APackageGeneratorBase::CanAcceptPackageTask_Implementation(int32 TransportPackageNumber) const
@@ -173,10 +257,36 @@ bool APackageGeneratorBase::CanAcceptPackageTask_Implementation(int32 TransportP
 		ExpectantPackageNumber >= TransportPackageNumber;
 }
 
+bool APackageGeneratorBase::CanGeneratePackageTask_Implementation(
+	int32 TransportPackageNumber,
+	int32 WaitingTransportPackageNumber,
+	int32 WaitingTaskCount,
+	int32 ActiveTaskCount) const
+{
+	if (!bIsGeneratorInitialized || !bEnableTaskGeneration || TransportPackageNumber <= 0)
+	{
+		return false;
+	}
+
+	if (ActiveTaskCount + WaitingTaskCount >= MaxTaskCount)
+	{
+		return false;
+	}
+
+	const int32 AvailablePackageNumber = ExpectantPackageNumber - FMath::Max(WaitingTransportPackageNumber, 0);
+	if (AvailablePackageNumber <= 0)
+	{
+		return false;
+	}
+
+	const int32 CurrentTransportPackageNumber = FMath::Min(TransportPackageNumber, AvailablePackageNumber);
+	return CanAcceptPackageTask(CurrentTransportPackageNumber);
+}
+
 bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber, int32 InPalletType)
 {
 	int32 MatchedTaskKey = INDEX_NONE;
-	FPackageTransportTask MatchedTask;
+	UPackageTaskBase* MatchedTask = nullptr;
 	if (!MatchPackageTask(TransportPackageNumber, InPalletType,MatchedTaskKey, MatchedTask))
 	{
 		return false;
@@ -184,9 +294,10 @@ bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber, int
 
 	const int32 PreviousTaskNumber = PackageTaskPool.Num();
 	PackageTaskPool.Remove(MatchedTaskKey);
-	SetNowPackageNumberAfterTaskExecution(FMath::Max(NowPackageNumber - MatchedTask.TransportPackageNumber, 0));
+	SetNowPackageNumberAfterTaskExecution(FMath::Max(NowPackageNumber - MatchedTask->GetTransportPackageNumber(), 0));
 	HandlePackageTaskExecuted(MatchedTask);
 	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
+	RecyclePackageTask(MatchedTask);
 
 	return true;
 }
@@ -194,14 +305,15 @@ bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber, int
 bool APackageGeneratorBase::CancelPackageTask(int32 TaskKey)
 {
 	const int32 PreviousTaskNumber = PackageTaskPool.Num();
-	FPackageTransportTask RemovedTask;
+	TObjectPtr<UPackageTaskBase> RemovedTask;
 	if (!PackageTaskPool.RemoveAndCopyValue(TaskKey, RemovedTask))
 	{
 		return false;
 	}
 
-	ExpectantPackageNumber = FMath::Clamp(ExpectantPackageNumber + RemovedTask.TransportPackageNumber, 0, NowPackageNumber);
+	ExpectantPackageNumber = FMath::Clamp(ExpectantPackageNumber + RemovedTask->GetTransportPackageNumber(), 0, NowPackageNumber);
 	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
+	RecyclePackageTask(RemovedTask);
 	return true;
 }
 
@@ -211,13 +323,19 @@ void APackageGeneratorBase::ClearPackageTasks()
 	if (PreviousTaskNumber > 0)
 	{
 		ExpectantPackageNumber = FMath::Clamp(ExpectantPackageNumber + GetTotalTaskTransportPackageNumber(), 0, NowPackageNumber);
+		TArray<TObjectPtr<UPackageTaskBase>> RemovedTasks;
+		PackageTaskPool.GenerateValueArray(RemovedTasks);
 		PackageTaskPool.Empty();
+		for (const TObjectPtr<UPackageTaskBase>& RemovedTask : RemovedTasks)
+		{
+			RecyclePackageTask(RemovedTask.Get());
+		}
 	}
 
 	OnPackageTaskNumberChanged.Broadcast(PreviousTaskNumber, PackageTaskPool.Num());
 }
 
-bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, FPackageTransportTask& OutTask) const
+bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32 InPalletType, int32& OutTaskKey, UPackageTaskBase*& OutTask) const
 {
 	if (TransportPackageNumber <= 0)
 	{
@@ -230,11 +348,11 @@ bool APackageGeneratorBase::MatchPackageTask(int32 TransportPackageNumber, int32
 
 	for (const int32 TaskKey : TaskKeys)
 	{
-		const FPackageTransportTask* Task = PackageTaskPool.Find(TaskKey);
-		if (Task && Task->TransportPackageNumber == TransportPackageNumber && Task->PalletType == InPalletType)
+		UPackageTaskBase* Task = PackageTaskPool.FindRef(TaskKey);
+		if (IsValid(Task) && Task->MatchesTransportRequest(TransportPackageNumber, InPalletType))
 		{
 			OutTaskKey = TaskKey;
-			OutTask = *Task;
+			OutTask = Task;
 			return true;
 		}
 	}
@@ -256,7 +374,8 @@ float APackageGeneratorBase::GetElapsedSimulatedTime() const
 void APackageGeneratorBase::BeginPlay()
 {
 	Super::BeginPlay();
-	
+
+	SyncTimeDilationScaleWithGameMode();
 }
 
 void APackageGeneratorBase::HandleGeneratorInitialized()
@@ -282,12 +401,12 @@ void APackageGeneratorBase::BroadcastPackageTaskNumberChanged(int32 PreviousTask
 	OnPackageTaskNumberChanged.Broadcast(PreviousTaskNumber, CurrentTaskNumber);
 }
 
-void APackageGeneratorBase::BroadcastPackageTaskCreated(const FPackageTransportTask& CreatedTask)
+void APackageGeneratorBase::BroadcastPackageTaskCreated(UPackageTaskBase* CreatedTask)
 {
 	OnPackageTaskCreated.Broadcast(CreatedTask);
 }
 
-void APackageGeneratorBase::HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask)
+void APackageGeneratorBase::HandlePackageTaskExecuted(UPackageTaskBase* ExecutedTask)
 {
 }
 
@@ -313,18 +432,83 @@ float APackageGeneratorBase::GetElapsedTimeSinceInitialized() const
 int32 APackageGeneratorBase::GetTotalTaskTransportPackageNumber() const
 {
 	int32 TotalTaskTransportPackageNumber = 0;
-	for (const TPair<int32, FPackageTransportTask>& TaskPair : PackageTaskPool)
+	for (const TPair<int32, TObjectPtr<UPackageTaskBase>>& TaskPair : PackageTaskPool)
 	{
-		TotalTaskTransportPackageNumber += FMath::Max(TaskPair.Value.TransportPackageNumber, 0);
+		if (IsValid(TaskPair.Value))
+		{
+			TotalTaskTransportPackageNumber += FMath::Max(TaskPair.Value->GetTransportPackageNumber(), 0);
+		}
 	}
 
 	return TotalTaskTransportPackageNumber;
+}
+
+int32 APackageGeneratorBase::GeneratePackageTaskID()
+{
+	return static_cast<int32>(FDateTime::Now().ToUnixTimestamp()) + NextPackageTaskKey++;
+}
+
+float APackageGeneratorBase::GetGameModeTimeFactor() const
+{
+	const AGSS_GameModeBase* GameMode = GetWorld() ? Cast<AGSS_GameModeBase>(GetWorld()->GetAuthGameMode()) : nullptr;
+	return IsValid(GameMode) ? GameMode->GetTimeFactor() : 1.0f;
+}
+
+void APackageGeneratorBase::SyncTimeDilationScaleWithGameMode()
+{
+	SetTimeDilationScale(GetGameModeTimeFactor());
+}
+
+UPackageTaskBase* APackageGeneratorBase::AcquirePackageTask(EGSS_PackageTaskType InPackageTaskType)
+{
+	TArray<TObjectPtr<UPackageTaskBase>>& ReusableTaskPool = InPackageTaskType == EGSS_PackageTaskType::StackerCrane
+		? ReusableStackerCraneTaskPool
+		: ReusableAGVTaskPool;
+
+	while (!ReusableTaskPool.IsEmpty())
+	{
+		UPackageTaskBase* ReusableTask = ReusableTaskPool.Pop();
+		if (IsValid(ReusableTask))
+		{
+			return ReusableTask;
+		}
+	}
+
+	switch (InPackageTaskType)
+	{
+	case EGSS_PackageTaskType::StackerCrane:
+		return NewObject<UPackageTask_StackerCrane>(this);
+	case EGSS_PackageTaskType::AGV:
+	default:
+		return NewObject<UPackageTask_AGV>(this);
+	}
+}
+
+void APackageGeneratorBase::AddPackageTaskToReusablePool(UPackageTaskBase* Task)
+{
+	if (!IsValid(Task))
+	{
+		return;
+	}
+
+	const EGSS_PackageTaskType ReusableTaskType = Task->GetPackageTaskType();
+	Task->ResetTask();
+
+	if (ReusableTaskType == EGSS_PackageTaskType::StackerCrane)
+	{
+		ReusableStackerCraneTaskPool.Add(Task);
+		return;
+	}
+
+	ReusableAGVTaskPool.Add(Task);
 }
 
 // Called every frame
 void APackageGeneratorBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	SyncTimeDilationScaleWithGameMode();
 
 	if (!bIsGeneratorInitialized)
 	{

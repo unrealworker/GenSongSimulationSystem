@@ -46,7 +46,7 @@ public:
 	void StopSimulation();
 	
 	//移动时，刷新位置改变了的输送线组网
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "ConveyorLineNetwork")
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActor|ConveyorLineNetwork")
 	TArray<USWP_ConveyorTopologyComponent*> RefreshConveyorNetworkWhileMoving(bool& bNeedRefresh);
 	
 };

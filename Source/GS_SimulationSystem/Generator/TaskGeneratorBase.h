@@ -10,8 +10,10 @@
 
 class ATaskEndPointBase;
 class UTEP_StrategyObjBase;
+class UPackageTaskBase;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTaskGeneratorTaskGenerated, const FPackageTransportTask&, GeneratedTask, bool, bGenerateAGVTask);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTaskGeneratorTaskGenerated, UPackageTaskBase*, GeneratedTask);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTaskGeneratorTaskConfirmed, UPackageTaskBase*, ConfirmedTask);
 
 //任务终点策略
 UENUM(BlueprintType)
@@ -50,8 +52,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
 	void ClearAllTasks();
 
+	//期望每个任务运输的数量
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
 	int32 TransportPackageNumber = 1;
+
+	// 开启后，任务进入等待池并广播 OnTaskGenerated 后，会自动调用 ConfirmGenerateTask 真正创建任务。
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator", meta=(DisplayName="自动确认生成任务", ToolTip="开启后，任务生成并进入等待池后会自动调用 ConfirmGenerateTask。成功后任务会加入物料生成器任务池，并触发 OnTaskConfirmed。"))
+	bool bAutoConfirmGeneratedTask = true;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
 	EGSS_TaskEndPointStrategy TaskEndPointStrategy = EGSS_TaskEndPointStrategy::Order;
@@ -60,10 +67,15 @@ public:
 	TArray<TObjectPtr<APackageGeneratorBase>> PackageGenerators;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="TaskGenerator")
-	TMap<int32, FPackageTransportTask> WaitingTaskPool;
+	TMap<int32, TObjectPtr<UPackageTaskBase>> WaitingTaskPool;
 
-	UPROPERTY(BlueprintAssignable, Category="TaskGenerator")
+	// 任务已生成并进入等待任务池，此时还没有真正加入物料生成器任务池，需要后续调用 ConfirmGenerateTask 确认。
+	UPROPERTY(BlueprintAssignable, Category="TaskGenerator", meta=(DisplayName="任务已生成（等待确认）", ToolTip="任务对象已创建并放入任务生成器的等待任务池，此时还没有真正加入物料生成器任务池。需要后续调用 ConfirmGenerateTask 确认任务。"))
 	FOnTaskGeneratorTaskGenerated OnTaskGenerated;
+
+	// 任务已确认并成功加入物料生成器任务池，代表任务真正创建完成。
+	UPROPERTY(BlueprintAssignable, Category="TaskGenerator", meta=(DisplayName="任务已确认（真正创建）", ToolTip="ConfirmGenerateTask 调用成功后触发。此时任务已经成功加入物料生成器任务池，代表任务真正创建完成。"))
+	FOnTaskGeneratorTaskConfirmed OnTaskConfirmed;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -79,6 +91,8 @@ private:
 	float GetTaskGenerateIntervalSeconds(const APackageGeneratorBase* PackageGenerator) const;
 	float GetCurrentTimeFactor() const;
 	void UpdateTaskGenerateElapsedSeconds();
+	bool DoesTaskTypeNeedEndPoint(EGSS_PackageTaskType InPackageTaskType) const;
+	int32 ResolveTaskEndPointForTaskType(EGSS_PackageTaskType InPackageTaskType);
 	UFUNCTION()
 	void HandleFlowStateChanged(EGSS_FlowState NewFlowState);
 	// 确保当前任务终点策略对象已创建，并与枚举配置一致。
@@ -90,8 +104,10 @@ private:
 
 	int32 GetWaitingTaskCountForGenerator(const APackageGeneratorBase* PackageGenerator) const;
 	int32 GetWaitingTransportPackageNumberForGenerator(const APackageGeneratorBase* PackageGenerator) const;
-	FPackageTransportTask BuildWaitingTask(const APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber);
-	void BroadcastTaskGenerated(const FPackageTransportTask& GeneratedTask, bool bGenerateAGVTask);
+	UPackageTaskBase* BuildWaitingTask(APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber);
+	void BroadcastTaskGenerated(UPackageTaskBase* GeneratedTask);
+	void BroadcastTaskConfirmed(UPackageTaskBase* ConfirmedTask);
+	int32 GenerateTaskID();
 
 	FTimerHandle GenerateTimerHandle;
 

@@ -33,7 +33,7 @@ protected:
 	virtual void Tick(float DeltaTime) override;
 	virtual void HandleGeneratorInitialized() override;
 	virtual void HandlePackageCountChanged() override;
-	virtual void HandlePackageTaskExecuted(const FPackageTransportTask& ExecutedTask) override;
+	virtual void HandlePackageTaskExecuted(UPackageTaskBase* ExecutedTask) override;
 	virtual void HandleTimeDilationScaleChanged() override;
 	virtual bool CanAcceptPackageTask_Implementation(int32 TransportPackageNumber) const override;
 	virtual void AddPackage_Implementation(int32 Count) override;
