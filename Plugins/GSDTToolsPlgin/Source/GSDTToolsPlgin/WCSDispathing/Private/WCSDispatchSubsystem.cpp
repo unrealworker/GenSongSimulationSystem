@@ -241,6 +241,76 @@ bool UWCSDispatchSubsystem::CancelTask(const FString& TaskId, FString& OutError)
 	return true;
 }
 
+void UWCSDispatchSubsystem::PauseAllTasks()
+{
+	bDispatchPaused = true;
+	StopDispatchTimer();
+	BroadcastDiagnostic(TEXT("All WCS dispatch tasks paused."));
+}
+
+void UWCSDispatchSubsystem::ResumeAllTasks()
+{
+	if (!bDispatchPaused)
+	{
+		return;
+	}
+
+	bDispatchPaused = false;
+	if (HasActiveMaterials())
+	{
+		StartDispatchTimer();
+	}
+	BroadcastDiagnostic(TEXT("All WCS dispatch tasks resumed."));
+}
+
+bool UWCSDispatchSubsystem::ClearTask(const FString& TaskId, FString& OutError)
+{
+	if (!TasksById.Contains(TaskId) && !MaterialsByTaskId.Contains(TaskId))
+	{
+		OutError = FString::Printf(TEXT("Task not found: %s"), *TaskId);
+		return false;
+	}
+
+	RemoveTaskRuntime(TaskId);
+	BroadcastMaterialPositions();
+
+	if (!HasActiveMaterials())
+	{
+		StopDispatchTimer();
+	}
+	else if (!bDispatchPaused)
+	{
+		StartDispatchTimer();
+	}
+
+	BroadcastDiagnostic(FString::Printf(TEXT("Task cleared: %s."), *TaskId));
+	return true;
+}
+
+void UWCSDispatchSubsystem::ClearAllTasks()
+{
+	StopDispatchTimer();
+	bDispatchPaused = false;
+
+	for (TPair<int32, FWCSConveyorRuntimeState>& Pair : ConveyorStates)
+	{
+		if (!Pair.Value.OccupiedByTaskId.IsEmpty())
+		{
+			OnConveyorReleased.Broadcast(Pair.Key, Pair.Value.OccupiedByTaskId);
+		}
+		Pair.Value.OccupiedByTaskId.Reset();
+		Pair.Value.ReservedByTaskId.Reset();
+		Pair.Value.WaitingTaskIds.Reset();
+	}
+
+	TasksById.Reset();
+	MaterialsByTaskId.Reset();
+	PendingTaskIds.Reset();
+
+	BroadcastMaterialPositions();
+	BroadcastDiagnostic(TEXT("All WCS dispatch tasks cleared."));
+}
+
 bool UWCSDispatchSubsystem::ConfirmPutToEntry(const FString& TaskId, int32 EntryConveyorCode, FString& OutError)
 {
 	FWCSTaskRuntime* Task = TasksById.Find(TaskId);
@@ -487,6 +557,11 @@ float UWCSDispatchSubsystem::GetEffectiveDispatchIntervalSeconds() const
 	const float SafeBaseInterval = FMath::Max(DispatchUpdateIntervalSeconds, 0.05f);
 	const float SafeMultiplier = FMath::Max(DispatchSpeedMultiplier, 0.01f);
 	return FMath::Max(SafeBaseInterval / SafeMultiplier, 0.05f);
+}
+
+bool UWCSDispatchSubsystem::IsDispatchPaused() const
+{
+	return bDispatchPaused;
 }
 
 void UWCSDispatchSubsystem::Deinitialize()
@@ -854,6 +929,11 @@ void UWCSDispatchSubsystem::TryRequestExitPickup(FWCSMaterialRuntime& Material)
 
 void UWCSDispatchSubsystem::StartDispatchTimer()
 {
+	if (bDispatchPaused)
+	{
+		return;
+	}
+
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -874,6 +954,12 @@ void UWCSDispatchSubsystem::StopDispatchTimer()
 
 void UWCSDispatchSubsystem::TickDispatch()
 {
+	if (bDispatchPaused)
+	{
+		StopDispatchTimer();
+		return;
+	}
+
 	if (!HasActiveMaterials())
 	{
 		StopDispatchTimer();
@@ -932,4 +1018,27 @@ void UWCSDispatchSubsystem::BroadcastDiagnostic(const FString& Message)
 {
 	LastDiagnostic = Message;
 	OnDispatchDiagnosticUpdated.Broadcast(Message);
+}
+
+void UWCSDispatchSubsystem::RemoveTaskRuntime(const FString& TaskId)
+{
+	PendingTaskIds.Remove(TaskId);
+	MaterialsByTaskId.Remove(TaskId);
+	TasksById.Remove(TaskId);
+
+	for (TPair<int32, FWCSConveyorRuntimeState>& Pair : ConveyorStates)
+	{
+		if (Pair.Value.OccupiedByTaskId == TaskId)
+		{
+			Pair.Value.OccupiedByTaskId.Reset();
+			OnConveyorReleased.Broadcast(Pair.Key, TaskId);
+		}
+
+		if (Pair.Value.ReservedByTaskId == TaskId)
+		{
+			Pair.Value.ReservedByTaskId.Reset();
+		}
+
+		Pair.Value.WaitingTaskIds.Remove(TaskId);
+	}
 }

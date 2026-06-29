@@ -61,7 +61,8 @@ const state = {
   selectedTaskId: "",
   sequence: 1,
   autoTimer: null,
-  animationFrame: null
+  animationFrame: null,
+  paused: false
 };
 
 const dom = {
@@ -91,6 +92,10 @@ document.getElementById("submitBatchBtn").addEventListener("click", () => {
 });
 document.getElementById("confirmEntryBtn").addEventListener("click", confirmEntryPut);
 document.getElementById("confirmExitBtn").addEventListener("click", confirmFirstExitPickup);
+document.getElementById("pauseAllBtn").addEventListener("click", pauseAllTasks);
+document.getElementById("resumeAllBtn").addEventListener("click", resumeAllTasks);
+document.getElementById("clearTaskBtn").addEventListener("click", clearSelectedTask);
+document.getElementById("clearAllBtn").addEventListener("click", clearAllTasks);
 document.getElementById("resetBtn").addEventListener("click", resetAll);
 dom.speedMultiplierInput.addEventListener("change", restartAutoTimerIfNeeded);
 
@@ -108,6 +113,7 @@ function uploadTopology() {
   state.logs = [];
   state.selectedTaskId = "";
   state.sequence = 1;
+  state.paused = false;
 
   for (const node of topologyPayload.memberVar_0) {
     state.nodes.set(node.conveyorCode, {
@@ -284,6 +290,75 @@ function confirmFirstExitPickup() {
   render();
 }
 
+function pauseAllTasks() {
+  state.paused = true;
+  stopAutoDispatch(false);
+  log("PauseAllTasks：全部任务已暂停，当前位置保持占用");
+  render();
+}
+
+function resumeAllTasks() {
+  if (!state.paused) {
+    log("ResumeAllTasks：当前没有暂停");
+    return;
+  }
+
+  state.paused = false;
+  log("ResumeAllTasks：全部任务已继续，将从当前位置前进");
+  startAutoDispatch();
+  render();
+}
+
+function clearSelectedTask() {
+  const taskId = state.selectedTaskId || [...state.tasks.keys()][0];
+  if (!taskId || !state.tasks.has(taskId)) {
+    log("ClearTask：没有可清除的选中任务");
+    return;
+  }
+
+  clearTaskById(taskId);
+  log(`ClearTask：${taskId} 已清除，占用已释放`);
+  broadcastPositions();
+
+  if (hasLiveMaterials() && !state.paused) {
+    startAutoDispatch();
+  } else if (!hasLiveMaterials()) {
+    stopAutoDispatch(false);
+  }
+
+  render();
+}
+
+function clearAllTasks() {
+  state.tasks.clear();
+  state.materials.clear();
+  state.occupancy.clear();
+  state.reserved.clear();
+  state.selectedTaskId = "";
+  state.paused = false;
+  stopAutoDispatch(false);
+  log("ClearAllTasks：全部任务已清除，占用已释放");
+  broadcastPositions();
+  render();
+}
+
+function clearTaskById(taskId) {
+  state.tasks.delete(taskId);
+  state.materials.delete(taskId);
+
+  for (const [code, occupiedBy] of [...state.occupancy.entries()]) {
+    if (occupiedBy === taskId) state.occupancy.delete(code);
+  }
+
+  for (const [code, reservedBy] of [...state.reserved.entries()]) {
+    if (reservedBy === taskId) state.reserved.delete(code);
+  }
+
+  if (state.selectedTaskId === taskId) {
+    state.selectedTaskId = [...state.tasks.keys()][0] || "";
+  }
+}
+
 function getDispatchSpeedMultiplier() {
   const value = Number(dom.speedMultiplierInput.value || 1);
   return Math.min(Math.max(value, 0.1), 10);
@@ -313,6 +388,7 @@ function restartAutoTimerIfNeeded() {
 
 function startAutoDispatch() {
   if (state.autoTimer) return;
+  if (state.paused) return;
   if (!hasLiveMaterials()) return;
 
   state.autoTimer = setInterval(runAutoDispatchTick, getDispatchIntervalMs());
@@ -330,6 +406,12 @@ function stopAutoDispatch(announce = true) {
 }
 
 function runAutoDispatchTick() {
+  if (state.paused) {
+    stopAutoDispatch(false);
+    render();
+    return;
+  }
+
   if (!hasLiveMaterials()) {
     stopAutoDispatch();
     render();
@@ -422,7 +504,7 @@ function render() {
   renderTasks();
   renderOccupancy();
   renderLogs();
-  const dispatchState = state.autoTimer ? "自动调度运行" : "等待入口确认";
+  const dispatchState = state.paused ? "已暂停" : (state.autoTimer ? "自动调度运行" : "等待入口确认");
   dom.summary.textContent = `${state.nodes.size} 段 | 任务 ${state.tasks.size} | 占用 ${state.occupancy.size} | 倍率 ${getDispatchSpeedMultiplier().toFixed(1)}x | ${dispatchState}`;
 }
 

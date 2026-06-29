@@ -73,6 +73,18 @@ public:
 	bool CancelTask(const FString& TaskId, FString& OutError);
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|WCS Dispatching")
+	void PauseAllTasks();
+
+	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|WCS Dispatching")
+	void ResumeAllTasks();
+
+	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|WCS Dispatching")
+	bool ClearTask(const FString& TaskId, FString& OutError);
+
+	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|WCS Dispatching")
+	void ClearAllTasks();
+
+	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|WCS Dispatching")
 	bool ConfirmPutToEntry(const FString& TaskId, int32 EntryConveyorCode, FString& OutError);
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|WCS Dispatching")
@@ -108,6 +120,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "GSDT Tools|WCS Dispatching")
 	float GetEffectiveDispatchIntervalSeconds() const;
 
+	UFUNCTION(BlueprintPure, Category = "GSDT Tools|WCS Dispatching")
+	bool IsDispatchPaused() const;
+
 	virtual void Deinitialize() override;
 
 private:
@@ -130,6 +145,7 @@ private:
 	void BroadcastMaterialPositions();
 	bool HasActiveMaterials() const;
 	void BroadcastDiagnostic(const FString& Message);
+	void RemoveTaskRuntime(const FString& TaskId);
 
 	TMap<int32, FWCSConveyorTopologyNode> TopologyByCode;
 	TMap<int32, TArray<int32>> PreviousCodesByCode;
@@ -142,4 +158,5 @@ private:
 	FString LastDiagnostic;
 	FTimerHandle DispatchTimerHandle;
 	int32 TaskSequence = 0;
+	bool bDispatchPaused = false;
 };
