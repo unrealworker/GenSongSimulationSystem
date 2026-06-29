@@ -16167,36 +16167,35 @@ namespace AGVAlgorithm
 					int x;
 					int y;
 					int th;
+					int beginTh = (int)relation[plan.TypeId].beginth;
+					int endTh = (int)relation[plan.TypeId].endth;
+					if (beginTh == 0 && endTh == 270)
+					{
+						beginTh = 360;
+					}
+					else if (endTh == 0 && beginTh == 270)
+					{
+						endTh = 360;
+					}
+					int heading = beginTh + (endTh - beginTh) * percent / 100;
+					if (heading > 360)
+					{
+						heading -= 360;
+					}
+					else if (heading < 0)
+					{
+						heading += 360;
+					}
+					th = heading * 10;
 					if (DispatchCurvePoseHelper.TryGetPose(relation, plan.TypeId, percent, out var curveX, out var curveY, out var curveTh))
 					{
 						x = curveX;
 						y = curveY;
-						th = curveTh;
 					}
 					else
 					{
 						x = relation.StartNode.x + (relation.EndNode.x - relation.StartNode.x) * percent / 100;
 						y = relation.StartNode.y + (relation.EndNode.y - relation.StartNode.y) * percent / 100;
-						int beginTh = (int)relation[plan.TypeId].beginth;
-						int endTh = (int)relation[plan.TypeId].endth;
-						if (beginTh == 0 && endTh == 270)
-						{
-							beginTh = 360;
-						}
-						else if (endTh == 0 && beginTh == 270)
-						{
-							endTh = 360;
-						}
-						int heading = beginTh + (endTh - beginTh) * percent / 100;
-						if (heading > 360)
-						{
-							heading -= 360;
-						}
-						else if (heading < 0)
-						{
-							heading += 360;
-						}
-						th = heading * 10;
 					}
 					return new AgvStatus(rawStatus.id, x, y, th, rawStatus.status, relation.MapId, rawStatus.typeid, rawStatus.taskId, plan.Route.ToList(), rawStatus.plannedRouteCount, "HasVerifiedRoad");
 				}
@@ -16724,7 +16723,6 @@ namespace AGVAlgorithm
 							{
 								requestCar.loaction_x = curveX;
 								requestCar.loaction_y = curveY;
-								requestCar.th = curveTh;
 							}
 							else
 							{
@@ -16795,7 +16793,6 @@ namespace AGVAlgorithm
 									{
 										requestCar.loaction_x = curveX2;
 										requestCar.loaction_y = curveY2;
-										requestCar.th = curveTh2;
 									}
 									else
 									{
@@ -36994,7 +36991,6 @@ namespace AGVAlgorithm
 							{
 								requestCar.loaction_x = curveX;
 								requestCar.loaction_y = curveY;
-								requestCar.th = curveTh;
 							}
 							else
 							{
@@ -37065,7 +37061,6 @@ namespace AGVAlgorithm
 									{
 										requestCar.loaction_x = curveX2;
 										requestCar.loaction_y = curveY2;
-										requestCar.th = curveTh2;
 									}
 									else
 									{
