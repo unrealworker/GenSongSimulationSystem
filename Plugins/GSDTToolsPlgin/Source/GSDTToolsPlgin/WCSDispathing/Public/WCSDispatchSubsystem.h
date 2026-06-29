@@ -100,6 +100,9 @@ public:
 	bool GetConveyorState(int32 ConveyorCode, FWCSConveyorRuntimeState& OutState, FString& OutError) const;
 
 	UFUNCTION(BlueprintPure, Category = "GSDT Tools|WCS Dispatching")
+	bool IsConveyorOccupied(int32 ConveyorCode, FString& OutTaskId, FString& OutError) const;
+
+	UFUNCTION(BlueprintPure, Category = "GSDT Tools|WCS Dispatching")
 	TArray<FWCSMaterialRuntime> GetAllActiveMaterials() const;
 
 	UFUNCTION(BlueprintPure, Category = "GSDT Tools|WCS Dispatching")

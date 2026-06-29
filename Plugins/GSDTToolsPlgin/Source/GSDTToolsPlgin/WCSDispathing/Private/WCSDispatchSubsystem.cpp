@@ -481,6 +481,27 @@ bool UWCSDispatchSubsystem::GetConveyorState(int32 ConveyorCode, FWCSConveyorRun
 	return true;
 }
 
+bool UWCSDispatchSubsystem::IsConveyorOccupied(int32 ConveyorCode, FString& OutTaskId, FString& OutError) const
+{
+	OutTaskId.Reset();
+	OutError.Reset();
+
+	const FWCSConveyorRuntimeState* State = ConveyorStates.Find(ConveyorCode);
+	if (!State)
+	{
+		OutError = FString::Printf(TEXT("Conveyor not found: %d"), ConveyorCode);
+		return false;
+	}
+
+	if (State->OccupiedByTaskId.IsEmpty())
+	{
+		return false;
+	}
+
+	OutTaskId = State->OccupiedByTaskId;
+	return true;
+}
+
 TArray<FWCSMaterialRuntime> UWCSDispatchSubsystem::GetAllActiveMaterials() const
 {
 	TArray<FWCSMaterialRuntime> Result;
