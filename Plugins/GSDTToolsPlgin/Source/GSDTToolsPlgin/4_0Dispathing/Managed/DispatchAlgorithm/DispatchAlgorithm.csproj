@@ -1,0 +1,64 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>DispatchAlgorithm</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>11.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="Errors\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="log4net.config">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="log4net"><HintPath>..\_extracted_fixed\log4net.dll</HintPath></Reference>
+    <Reference Include="ICSharpCode.SharpZipLib"><HintPath>..\_extracted_fixed\ICSharpCode.SharpZipLib.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Hosting.Abstractions"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Hosting.Abstractions.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration.Abstractions"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.Abstractions.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration.Binder"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.Binder.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration.CommandLine"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.CommandLine.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration.EnvironmentVariables"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.EnvironmentVariables.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration.FileExtensions"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.FileExtensions.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration.Json"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.Json.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Configuration.UserSecrets"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Configuration.UserSecrets.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.DependencyInjection.Abstractions"><HintPath>..\_extracted_fixed\Microsoft.Extensions.DependencyInjection.Abstractions.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.DependencyInjection"><HintPath>..\_extracted_fixed\Microsoft.Extensions.DependencyInjection.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.FileProviders.Abstractions"><HintPath>..\_extracted_fixed\Microsoft.Extensions.FileProviders.Abstractions.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.FileProviders.Physical"><HintPath>..\_extracted_fixed\Microsoft.Extensions.FileProviders.Physical.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.FileSystemGlobbing"><HintPath>..\_extracted_fixed\Microsoft.Extensions.FileSystemGlobbing.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging.Abstractions"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Logging.Abstractions.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging.Configuration"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Logging.Configuration.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging.Console"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Logging.Console.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging.Debug"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Logging.Debug.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Logging.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging.EventLog"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Logging.EventLog.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Logging.EventSource"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Logging.EventSource.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Options.ConfigurationExtensions"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Options.ConfigurationExtensions.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Options"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Options.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Primitives"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Primitives.dll</HintPath></Reference>
+    <Reference Include="MQTTnet"><HintPath>..\_extracted_fixed\MQTTnet.dll</HintPath></Reference>
+    <Reference Include="Ude.NetStandard"><HintPath>..\_extracted_fixed\Ude.NetStandard.dll</HintPath></Reference>
+    <Reference Include="CollisionAlgorithm"><HintPath>..\_extracted_fixed\CollisionAlgorithm.dll</HintPath></Reference>
+    <Reference Include="LitMath"><HintPath>..\_extracted_fixed\LitMath.dll</HintPath></Reference>
+    <Reference Include="OpenCvSharp"><HintPath>..\_extracted_fixed\OpenCvSharp.dll</HintPath></Reference>
+    <Reference Include="PathTranser"><HintPath>..\_extracted_fixed\PathTranser.dll</HintPath></Reference>
+    <Reference Include="Squircles"><HintPath>..\_extracted_fixed\Squircles.dll</HintPath></Reference>
+    <Reference Include="System.Configuration.ConfigurationManager"><HintPath>..\_extracted_fixed\System.Configuration.ConfigurationManager.dll</HintPath></Reference>
+    <Reference Include="System.Diagnostics.EventLog"><HintPath>..\_extracted_fixed\System.Diagnostics.EventLog.dll</HintPath></Reference>
+    <Reference Include="System.Security.Cryptography.ProtectedData"><HintPath>..\_extracted_fixed\System.Security.Cryptography.ProtectedData.dll</HintPath></Reference>
+    <Reference Include="System.ServiceProcess.ServiceController"><HintPath>..\_extracted_fixed\System.ServiceProcess.ServiceController.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Hosting"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Hosting.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Hosting.WindowsServices"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Hosting.WindowsServices.dll</HintPath></Reference>
+    <Reference Include="Microsoft.Extensions.Hosting.Systemd"><HintPath>..\_extracted_fixed\Microsoft.Extensions.Hosting.Systemd.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

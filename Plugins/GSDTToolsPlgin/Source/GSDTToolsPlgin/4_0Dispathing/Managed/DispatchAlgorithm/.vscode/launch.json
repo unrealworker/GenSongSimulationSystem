@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug DispatchAlgorithm 4.0new",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build DispatchAlgorithm 4.0new",
+      "program": "${workspaceFolder}/bin/Debug/netcoreapp8.0/DispatchAlgorithm.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}/bin/Debug/netcoreapp8.0",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "justMyCode": false,
+      "requireExactSource": false
+    }
+  ]
+}

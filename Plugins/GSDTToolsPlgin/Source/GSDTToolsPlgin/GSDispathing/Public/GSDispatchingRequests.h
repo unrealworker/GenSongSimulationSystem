@@ -115,6 +115,105 @@ struct FGSAddSimTaskData
 };
 
 USTRUCT(BlueprintType)
+struct FGSRemoveSimTaskBody
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "GSDT Tools|Dispatching|RemoveSimTask", meta = (ToolTip = "Task ids to remove. Ignored when removeAll is true."))
+	TArray<int32> TaskIds;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "GSDT Tools|Dispatching|RemoveSimTask", meta = (ToolTip = "Remove all simulation tasks and ignore taskIds."))
+	bool bRemoveAll = false;
+};
+
+USTRUCT(BlueprintType)
+struct FGSRemoveSimTaskData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimTask")
+	bool bSuccess = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimTask")
+	FString Message;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimTask")
+	TArray<int32> RemovedIds;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimTask")
+	TArray<int32> NotFoundIds;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimTask")
+	bool bRunning = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimTask")
+	int32 VehicleCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimTask")
+	int32 TaskCount = 0;
+};
+
+USTRUCT(BlueprintType)
+struct FGSRemoveSimVehicleBody
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "GSDT Tools|Dispatching|RemoveSimVehicle", meta = (ToolTip = "Vehicle ids to remove. Ignored when removeAll is true."))
+	TArray<int32> VehicleIds;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "GSDT Tools|Dispatching|RemoveSimVehicle", meta = (ToolTip = "Remove all simulation vehicles and ignore vehicleIds."))
+	bool bRemoveAll = false;
+};
+
+USTRUCT(BlueprintType)
+struct FGSRemoveSimVehicleData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimVehicle")
+	bool bSuccess = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimVehicle")
+	FString Message;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimVehicle")
+	TArray<int32> RemovedIds;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimVehicle")
+	TArray<int32> NotFoundIds;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimVehicle")
+	bool bRunning = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimVehicle")
+	int32 VehicleCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|RemoveSimVehicle")
+	int32 TaskCount = 0;
+};
+
+USTRUCT(BlueprintType)
+struct FGSResetSimData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|ResetSim")
+	bool bSuccess = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|ResetSim")
+	FString Message;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|ResetSim")
+	bool bWasRunning = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|ResetSim")
+	int32 VehicleCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|ResetSim")
+	int32 TaskCount = 0;
+};
+
+USTRUCT(BlueprintType)
 struct FGSStartSimBody
 {
 	GENERATED_BODY()
