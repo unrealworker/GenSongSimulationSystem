@@ -64,6 +64,8 @@ Build/*/**
 !Build/**/*.ico
 !Plugins/**/Binaries/ThirdParty/
 !Plugins/**/Binaries/ThirdParty/**
+!Plugins/**/Source/
+!Plugins/**/Source/**
 # Built data for maps
 *_BuiltData.uasset
 
