@@ -4,6 +4,7 @@
 #include "AGVMapManager.h"
 #include "GSMQTTTypes.h"
 #include "GSDispatchingRequests.h"
+#include "Dom/JsonObject.h"
 #include "GameFramework/Actor.h"
 #include "GSDispatchingActor.generated.h"
 
@@ -36,7 +37,37 @@ struct FAgvSimulateData
 	int32 TypeId = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV")
+	int32 TaskId = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV")
 	TArray<int32> Route;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	int32 RouteCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	int32 PlannedRouteCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	int32 SamePositionTicks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	int32 StoppedMilliseconds = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	bool bWaitingRoute = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	bool bTemporaryTask = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	FString DiagnosticReason;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	FString DiagnosticReasonChinese;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV|Diagnostic")
+	FString WaitReason;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|Dispatching|AGV")
 	bool bHasWorldTransform = false;
@@ -67,10 +98,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSDT Tools|Dispatching")
 	TObjectPtr<AAGVMapManager> MapManager;
 
-	UPROPERTY(BlueprintAssignable, Category = "GSDT Tools|Dispatching|MQTT")
+	UPROPERTY(BlueprintAssignable, Category = "GSDT Tools|Dispatching|Local")
 	FGSDispatchingErrorPin OnDispatchingError;
 
-	UPROPERTY(BlueprintAssignable, Category = "GSDT Tools|Dispatching|MQTT")
+	UPROPERTY(BlueprintAssignable, Category = "GSDT Tools|Dispatching|Local")
 	FGSAgvSimulateDataReceivedPin OnAgvSimulateDataReceived;
 
 	UFUNCTION(BlueprintCallable, Category = "GSDT Tools|Dispatching")

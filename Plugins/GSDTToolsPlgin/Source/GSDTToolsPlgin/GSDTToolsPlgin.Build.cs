@@ -9,6 +9,8 @@ public class GSDTToolsPlgin : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[]
 		{
+			Path.Combine(ModuleDirectory, "4_0Dispathing", "Component"),
+			Path.Combine(ModuleDirectory, "4_0Dispathing", "Public"),
 			Path.Combine(ModuleDirectory, "AGVMap"),
 			Path.Combine(ModuleDirectory, "AGVMap", "Public"),
 			Path.Combine(ModuleDirectory, "GSDispathing", "Public"),
@@ -16,11 +18,14 @@ public class GSDTToolsPlgin : ModuleRules
 			Path.Combine(ModuleDirectory, "JsonParser", "Public"),
 			Path.Combine(ModuleDirectory, "MQTTClient", "Public"),
 			Path.Combine(ModuleDirectory, "ScreenShotAndRecording"),
-			Path.Combine(ModuleDirectory, "ScreenShotAndRecording", "Public")
+			Path.Combine(ModuleDirectory, "ScreenShotAndRecording", "Public"),
+			Path.Combine(ModuleDirectory, "WCSDispathing", "Public")
 		});
 
 		PrivateIncludePaths.AddRange(new string[]
 		{
+			Path.Combine(ModuleDirectory, "4_0Dispathing", "Component"),
+			Path.Combine(ModuleDirectory, "4_0Dispathing", "Private"),
 			Path.Combine(ModuleDirectory, "AGVMap"),
 			Path.Combine(ModuleDirectory, "AGVMap", "Private"),
 			Path.Combine(ModuleDirectory, "GSDispathing", "Private"),
@@ -28,7 +33,8 @@ public class GSDTToolsPlgin : ModuleRules
 			Path.Combine(ModuleDirectory, "JsonParser", "Private"),
 			Path.Combine(ModuleDirectory, "MQTTClient", "Private"),
 			Path.Combine(ModuleDirectory, "ScreenShotAndRecording"),
-			Path.Combine(ModuleDirectory, "ScreenShotAndRecording", "Private")
+			Path.Combine(ModuleDirectory, "ScreenShotAndRecording", "Private"),
+			Path.Combine(ModuleDirectory, "WCSDispathing", "Private")
 		});
 
 		PublicDependencyModuleNames.AddRange(new string[]
@@ -47,10 +53,20 @@ public class GSDTToolsPlgin : ModuleRules
 			"JsonUtilities",
 			"MovieSceneCapture",
 			"Networking",
+			"Projects",
 			"Slate",
 			"SlateCore",
 			"Sockets"
 		});
+
+		string DispatchWorkerRuntimeDir = Path.Combine(ModuleDirectory, "4_0Dispathing", "Runtime", "DispatchLocalWorker");
+		if (Directory.Exists(DispatchWorkerRuntimeDir))
+		{
+			foreach (string RuntimeFile in Directory.GetFiles(DispatchWorkerRuntimeDir, "*", SearchOption.AllDirectories))
+			{
+				RuntimeDependencies.Add(RuntimeFile);
+			}
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

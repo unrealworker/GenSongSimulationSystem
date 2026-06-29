@@ -1,0 +1,18 @@
+[
+  {
+    "Code": "DS9998",
+    "Module": "ErrorCode",
+    "Level": 5,
+    "Description": "ERROR_CODE_{0}_ANALYSIS_FATAL",
+    "Solution": "CONTACT R&D",
+    "HandlerRole": "R&D"
+  },
+  {
+    "Code": "DS9999",
+    "Module": "ErrorCode",
+    "Level": 5,
+    "Description": "ERROR_CODE_{0}_NOT_IN_TABLE",
+    "Solution": "CONTACT R&D",
+    "HandlerRole": "R&D"
+  }
+]
