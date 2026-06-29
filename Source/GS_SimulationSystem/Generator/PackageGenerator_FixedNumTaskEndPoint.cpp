@@ -12,9 +12,24 @@ FString APackageGenerator_FixedNumTaskEndPoint::GetEndPoint() const
 	return EditorActorParamComponent ? EditorActorParamComponent->GetCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint, IsValid) : FString();
 }
 
+void APackageGenerator_FixedNumTaskEndPoint::SetTaskEndPointEnabled(bool bNewEnabled)
+{
+	bTaskEndPointEnabled = bNewEnabled;
+}
+
+bool APackageGenerator_FixedNumTaskEndPoint::GetTaskEndPointEnabled() const
+{
+	return bTaskEndPointEnabled;
+}
+
 FString APackageGenerator_FixedNumTaskEndPoint::GetTaskEndPointValue() const
 {
 	return GetEndPoint();
+}
+
+bool APackageGenerator_FixedNumTaskEndPoint::IsTaskEndPointEnabled() const
+{
+	return bTaskEndPointEnabled;
 }
 
 void APackageGenerator_FixedNumTaskEndPoint::ReceiveFlowStateChanged_Implementation(EGSS_FlowState NewFlowState)

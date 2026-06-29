@@ -46,6 +46,7 @@ protected:
 	// Actor 销毁前清理所有运行中的定时器。
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void RefreshGeneratorTimers();
+	virtual void HandleGeneratorReset() override;
 	void ClearGeneratorTimers();
 
 private:
@@ -74,4 +75,10 @@ private:
 
 	UPROPERTY()
 	int32 RemovedPackageCount = 0;
+
+	UPROPERTY()
+	float InitialIncreaseIntervalSeconds = 1.0f;
+
+	UPROPERTY()
+	int32 InitialIncreasePackageCount = 0;
 };

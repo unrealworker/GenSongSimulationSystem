@@ -15,6 +15,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageGeneratorFinished, float,
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageNumberChanged, int32, PreviousPackageNumber, int32, CurrentPackageNumber);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPackageTaskNumberChanged, int32, PreviousTaskNumber, int32, CurrentTaskNumber);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPackageTaskCreated, UPackageTaskBase*, CreatedTask);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPackageGeneratorReset);
 
 UCLASS(Abstract)
 class GS_SIMULATIONSYSTEM_API APackageGeneratorBase : public AActor,public IEditorActorCustomParamInterface
@@ -53,6 +54,12 @@ public:
 	// 返回生成器当前记录的货物数量。
 	UFUNCTION(BlueprintPure, Category="PackageGenerator")
 	int32 GetNowPackageNumber() const;
+
+	// Resets this generator to the state recorded immediately after InitGenerator/InitializeGeneratorState completed.
+	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
+	void ResetPackageGenerator();
+
+	virtual void StopSimulation_Implementation() override;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="PackageGenerator")
 	int32 FindPackageGeneratorCustomParam(const FString& Key) const;
@@ -131,6 +138,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="PackageGenerator")
 	FOnPackageTaskCreated OnPackageTaskCreated;
 
+	UPROPERTY(BlueprintAssignable, Category="PackageGenerator")
+	FOnPackageGeneratorReset OnPackageGeneratorReset;
+
 	UPROPERTY(BlueprintReadWrite,Category="PackageGenerator")
 	int32 MaxPackageNumber = 0;
 	UPROPERTY(BlueprintReadWrite,Category="PackageGenerator")
@@ -153,7 +163,7 @@ public:
 	int32 TaskGenerateFrequencyPerHour = 720;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
-	int32 MaxTaskCount = 10;
+	int32 MaxTaskCount = 1;
 
 	UPROPERTY(BlueprintReadWrite, Category="PackageGenerator")
 	float TimeDilationScale = 1.0f;
@@ -184,10 +194,13 @@ protected:
 	void BroadcastPackageNumberChanged(int32 PreviousPackageNumber, int32 CurrentPackageNumber);
 	void BroadcastPackageTaskNumberChanged(int32 PreviousTaskNumber, int32 CurrentTaskNumber);
 	void BroadcastPackageTaskCreated(UPackageTaskBase* CreatedTask);
+	void BroadcastPackageGeneratorReset();
 	// Called after a task has removed real packages.
 	virtual void HandlePackageTaskExecuted(UPackageTaskBase* ExecutedTask);
 	// 时间缩放系数变化后回调，供子类重算时间相关逻辑。
 	virtual void HandleTimeDilationScaleChanged();
+	// Called during ResetPackageGenerator after common state has been restored and before the reset event is broadcast.
+	virtual void HandleGeneratorReset();
 	// 广播公共完成事件，并附带当前模拟耗时和数量信息。
 	void BroadcastGeneratorFinished(int32 PackageCount);
 	// 返回内部使用的累计模拟时间。
@@ -201,6 +214,33 @@ protected:
 
 	UPROPERTY()
 	int32 NextPackageTaskKey = 0;
+
+	UPROPERTY()
+	bool bHasInitialGeneratorSnapshot = false;
+
+	UPROPERTY()
+	int32 InitialMaxPackageNumber = 0;
+
+	UPROPERTY()
+	int32 InitialNowPackageNumber = 0;
+
+	UPROPERTY()
+	int32 InitialPalletType = 1;
+
+	UPROPERTY()
+	EGSS_PackageTaskType InitialPackageTaskType = EGSS_PackageTaskType::AGV;
+
+	UPROPERTY()
+	int32 InitialTaskType = 2;
+
+	UPROPERTY()
+	bool bInitialEnableTaskGeneration = true;
+
+	UPROPERTY()
+	int32 InitialTaskGenerateFrequencyPerHour = 720;
+
+	UPROPERTY()
+	int32 InitialMaxTaskCount = 2;
 
 	int32 GetTotalTaskTransportPackageNumber() const;
 	int32 GeneratePackageTaskID();

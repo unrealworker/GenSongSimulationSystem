@@ -22,7 +22,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "TaskEndPoint")
 	FString GetEndPoint() const;
 
+	UFUNCTION(BlueprintCallable, Category = "TaskEndPoint")
+	void SetTaskEndPointEnabled(bool bNewEnabled);
+
+	UFUNCTION(BlueprintPure, Category = "TaskEndPoint")
+	bool GetTaskEndPointEnabled() const;
+
 	virtual FString GetTaskEndPointValue() const override;
+	virtual bool IsTaskEndPointEnabled() const override;
 
 	virtual TMap<FString, FString> GetEditorActorCustomParam_Implementation() override;
 
@@ -32,6 +39,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "TaskEndPoint")
 	UEditorActorParamComponent* EditorActorParamComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TaskEndPoint")
+	bool bTaskEndPointEnabled = true;
 
 public:
 	// Called every frame

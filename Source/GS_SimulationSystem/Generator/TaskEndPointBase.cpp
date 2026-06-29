@@ -21,9 +21,24 @@ FString ATaskEndPointBase::GetEndPoint() const
 	return EditorActorParamComponent ? EditorActorParamComponent->GetCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint, IsValid) : FString();
 }
 
+void ATaskEndPointBase::SetTaskEndPointEnabled(bool bNewEnabled)
+{
+	bTaskEndPointEnabled = bNewEnabled;
+}
+
+bool ATaskEndPointBase::GetTaskEndPointEnabled() const
+{
+	return bTaskEndPointEnabled;
+}
+
 FString ATaskEndPointBase::GetTaskEndPointValue() const
 {
 	return GetEndPoint();
+}
+
+bool ATaskEndPointBase::IsTaskEndPointEnabled() const
+{
+	return bTaskEndPointEnabled;
 }
 
 TMap<FString, FString> ATaskEndPointBase::GetEditorActorCustomParam_Implementation()

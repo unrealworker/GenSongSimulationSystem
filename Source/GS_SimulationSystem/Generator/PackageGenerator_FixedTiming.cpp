@@ -12,6 +12,7 @@ void APackageGenerator_FixedTiming::InitGenerator(
 	EGSS_PackageTaskType InPackageTaskType)
 {
 	CountdownDurationSeconds = FMath::Max(DurationSeconds, 0.0f);
+	InitialCountdownDurationSeconds = CountdownDurationSeconds;
 	RemovedPackageCount = 0;
 	bHasFinished = false;
 	SetTaskGenerateFrequencyPerHour(InTaskGenerateFrequencyPerHour);
@@ -60,6 +61,19 @@ void APackageGenerator_FixedTiming::Tick(float DeltaTime)
 void APackageGenerator_FixedTiming::HandleGeneratorInitialized()
 {
 	Super::HandleGeneratorInitialized();
+
+	if (GetWorld())
+	{
+		GetWorldTimerManager().ClearTimer(FinishedEventTimerHandle);
+	}
+}
+
+void APackageGenerator_FixedTiming::HandleGeneratorReset()
+{
+	Super::HandleGeneratorReset();
+	CountdownDurationSeconds = InitialCountdownDurationSeconds;
+	RemovedPackageCount = 0;
+	bHasFinished = false;
 
 	if (GetWorld())
 	{

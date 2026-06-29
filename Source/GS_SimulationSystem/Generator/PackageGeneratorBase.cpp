@@ -58,6 +58,16 @@ void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, i
 	HandleGeneratorInitialized();
 	HandlePackageCountChanged();
 	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
+
+	bHasInitialGeneratorSnapshot = true;
+	InitialMaxPackageNumber = MaxPackageNumber;
+	InitialNowPackageNumber = NowPackageNumber;
+	InitialPalletType = PalletType;
+	InitialPackageTaskType = PackageTaskType;
+	InitialTaskType = TaskType;
+	bInitialEnableTaskGeneration = bEnableTaskGeneration;
+	InitialTaskGenerateFrequencyPerHour = TaskGenerateFrequencyPerHour;
+	InitialMaxTaskCount = MaxTaskCount;
 }
 
 void APackageGeneratorBase::SetNowPackageNumber(int32 InNowPackageNumber)
@@ -141,6 +151,53 @@ int32 APackageGeneratorBase::GetMaxPackageNumber() const
 int32 APackageGeneratorBase::GetNowPackageNumber() const
 {
 	return NowPackageNumber;
+}
+
+void APackageGeneratorBase::ResetPackageGenerator()
+{
+	if (!bHasInitialGeneratorSnapshot)
+	{
+		return;
+	}
+
+	const int32 PreviousPackageNumber = NowPackageNumber;
+	const int32 PreviousTaskNumber = PackageTaskPool.Num();
+
+	if (PreviousTaskNumber > 0)
+	{
+		TArray<TObjectPtr<UPackageTaskBase>> RemovedTasks;
+		PackageTaskPool.GenerateValueArray(RemovedTasks);
+		PackageTaskPool.Empty();
+		for (const TObjectPtr<UPackageTaskBase>& RemovedTask : RemovedTasks)
+		{
+			RecyclePackageTask(RemovedTask.Get());
+		}
+	}
+
+	bIsGeneratorInitialized = true;
+	ElapsedSimulatedTimeSeconds = 0.0f;
+	MaxPackageNumber = InitialMaxPackageNumber;
+	NowPackageNumber = InitialNowPackageNumber;
+	ExpectantPackageNumber = InitialNowPackageNumber;
+	PalletType = InitialPalletType;
+	PackageTaskType = InitialPackageTaskType;
+	TaskType = InitialTaskType;
+	bEnableTaskGeneration = bInitialEnableTaskGeneration;
+	TaskGenerateFrequencyPerHour = InitialTaskGenerateFrequencyPerHour;
+	MaxTaskCount = InitialMaxTaskCount;
+	NextPackageTaskKey = 0;
+
+	SyncTimeDilationScaleWithGameMode();
+	HandleGeneratorReset();
+	HandlePackageCountChanged();
+	BroadcastPackageNumberChanged(PreviousPackageNumber, NowPackageNumber);
+	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
+	BroadcastPackageGeneratorReset();
+}
+
+void APackageGeneratorBase::StopSimulation_Implementation()
+{
+	ResetPackageGenerator();
 }
 
 int32 APackageGeneratorBase::FindPackageGeneratorCustomParam_Implementation(const FString& Key) const
@@ -406,11 +463,20 @@ void APackageGeneratorBase::BroadcastPackageTaskCreated(UPackageTaskBase* Create
 	OnPackageTaskCreated.Broadcast(CreatedTask);
 }
 
+void APackageGeneratorBase::BroadcastPackageGeneratorReset()
+{
+	OnPackageGeneratorReset.Broadcast();
+}
+
 void APackageGeneratorBase::HandlePackageTaskExecuted(UPackageTaskBase* ExecutedTask)
 {
 }
 
 void APackageGeneratorBase::HandleTimeDilationScaleChanged()
+{
+}
+
+void APackageGeneratorBase::HandleGeneratorReset()
 {
 }
 

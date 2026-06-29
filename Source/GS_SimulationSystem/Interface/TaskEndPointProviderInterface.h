@@ -18,4 +18,5 @@ class GS_SIMULATIONSYSTEM_API ITaskEndPointProviderInterface
 
 public:
 	virtual FString GetTaskEndPointValue() const = 0;
+	virtual bool IsTaskEndPointEnabled() const { return true; }
 };

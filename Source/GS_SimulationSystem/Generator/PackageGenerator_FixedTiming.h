@@ -35,6 +35,7 @@ public:
 protected:
 	// 公共初始化完成后重置该生成器的结束状态。
 	virtual void HandleGeneratorInitialized() override;
+	virtual void HandleGeneratorReset() override;
 	// Actor 销毁前清理所有运行中的定时器。
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -54,4 +55,7 @@ private:
 
 	UPROPERTY()
 	bool bHasFinished = false;
+
+	UPROPERTY()
+	float InitialCountdownDurationSeconds = 60.0f;
 };

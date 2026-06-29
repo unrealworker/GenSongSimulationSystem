@@ -18,6 +18,8 @@ void APackageGenerator_FixedNum::InitGenerator(
 
 	IncreaseIntervalSeconds = FMath::Max(TimeInterval, KINDA_SMALL_NUMBER);
 	IncreasePackageCount = FMath::Max(IncreaseCount, 0);
+	InitialIncreaseIntervalSeconds = IncreaseIntervalSeconds;
+	InitialIncreasePackageCount = IncreasePackageCount;
 	RemovedPackageCount = 0;
 	SetTaskGenerateFrequencyPerHour(InTaskGenerateFrequencyPerHour);
 	SetPackageTaskType(InPackageTaskType);
@@ -92,6 +94,16 @@ void APackageGenerator_FixedNum::HandleTimeDilationScaleChanged()
 {
 	Super::HandleTimeDilationScaleChanged();
 	UpdateIncreaseTimer();
+}
+
+void APackageGenerator_FixedNum::HandleGeneratorReset()
+{
+	Super::HandleGeneratorReset();
+	ClearGeneratorTimers();
+	IncreaseIntervalSeconds = InitialIncreaseIntervalSeconds;
+	IncreasePackageCount = InitialIncreasePackageCount;
+	RemovedPackageCount = 0;
+	RefreshGeneratorTimers();
 }
 
 void APackageGenerator_FixedNum::BeginPlay()

@@ -171,10 +171,6 @@ void ATaskGeneratorBase::RefreshPackageGenerators()
 	for (TActorIterator<APackageGeneratorBase> It(GetWorld()); It; ++It)
 	{
 		PackageGenerators.Add(*It);
-		if (!LastTaskGenerateTimeSeconds.Contains(*It))
-		{
-			LastTaskGenerateTimeSeconds.Add(*It, TaskGenerateElapsedSeconds);
-		}
 	}
 }
 
@@ -223,6 +219,17 @@ bool ATaskGeneratorBase::ShouldUseAsPackageGenerator(const APackageGeneratorBase
 
 bool ATaskGeneratorBase::ShouldUseAsTaskEndPoint(const AActor* TaskEndPointActor) const
 {
+	if (!IsValid(TaskEndPointActor))
+	{
+		return false;
+	}
+
+	const ITaskEndPointProviderInterface* TaskEndPointProvider = Cast<ITaskEndPointProviderInterface>(TaskEndPointActor);
+	if (!TaskEndPointProvider || !TaskEndPointProvider->IsTaskEndPointEnabled())
+	{
+		return false;
+	}
+
 	const APackageGenerator_FixedNumTaskEndPoint* CompoundEndPoint = Cast<APackageGenerator_FixedNumTaskEndPoint>(TaskEndPointActor);
 	return !CompoundEndPoint || CompoundEndPoint->IsTaskEndPointModeActive();
 }

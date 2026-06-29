@@ -18,7 +18,14 @@ public:
 	UFUNCTION(BlueprintPure, Category="TaskEndPoint")
 	FString GetEndPoint() const;
 
+	UFUNCTION(BlueprintCallable, Category="TaskEndPoint")
+	void SetTaskEndPointEnabled(bool bNewEnabled);
+
+	UFUNCTION(BlueprintPure, Category="TaskEndPoint")
+	bool GetTaskEndPointEnabled() const;
+
 	virtual FString GetTaskEndPointValue() const override;
+	virtual bool IsTaskEndPointEnabled() const override;
 	virtual void ReceiveFlowStateChanged_Implementation(EGSS_FlowState NewFlowState) override;
 
 	UFUNCTION(BlueprintPure, Category="TaskGenerator")
@@ -45,4 +52,7 @@ private:
 
 	EGSS_FlowState GetFlowState() const;
 	AGSS_GameModeBase* GetGSSGameMode() const;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TaskEndPoint", meta=(AllowPrivateAccess="true"))
+	bool bTaskEndPointEnabled = true;
 };
