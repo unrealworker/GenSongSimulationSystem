@@ -3,13 +3,11 @@
 #include "Algo/Sort.h"
 #include "Containers/Queue.h"
 #include "Dom/JsonObject.h"
-#include "GameFramework/Actor.h"
+#include "Engine/World.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "WCSMaterialFlowComponent.h"
-#include "WCSStackerTaskComponent.h"
 
 bool UWCSDispatchSubsystem::UploadConveyorTopology(const TArray<FWCSConveyorTopologyNode>& Nodes, FString& OutError)
 {
@@ -27,7 +25,6 @@ bool UWCSDispatchSubsystem::UploadConveyorTopology(const TArray<FWCSConveyorTopo
 	TasksById.Reset();
 	MaterialsByTaskId.Reset();
 	PendingTaskIds.Reset();
-	MaterialComponentsByTaskId.Reset();
 
 	for (const FWCSConveyorTopologyNode& Node : Nodes)
 	{
@@ -175,7 +172,7 @@ bool UWCSDispatchSubsystem::SubmitOutboundTask(int32 TargetExitCode, int32 Prior
 	Task.TaskId = GenerateTaskId();
 	Task.TargetExitCode = TargetExitCode;
 	Task.Priority = Priority;
-	Task.State = EWCSTaskState::Pending;
+	Task.State = EWCSTaskState::WaitingEntryPut;
 	Task.CreatedTimeSeconds = FPlatformTime::Seconds();
 	Task.LastStateChangeTimeSeconds = Task.CreatedTimeSeconds;
 
@@ -184,7 +181,6 @@ bool UWCSDispatchSubsystem::SubmitOutboundTask(int32 TargetExitCode, int32 Prior
 	OutTaskId = Task.TaskId;
 
 	OnTaskCreated.Broadcast(Task.TaskId);
-	TryDispatchPendingTasks();
 	return true;
 }
 
@@ -237,17 +233,26 @@ bool UWCSDispatchSubsystem::CancelTask(const FString& TaskId, FString& OutError)
 	}
 
 	SetTaskState(*Task, EWCSTaskState::Cancelled);
-	TryDispatchActiveMaterials();
-	TryDispatchPendingTasks();
+	BroadcastMaterialPositions();
+	if (!HasActiveMaterials())
+	{
+		StopDispatchTimer();
+	}
 	return true;
 }
 
-bool UWCSDispatchSubsystem::ConfirmPutToEntry(const FString& TaskId, int32 EntryConveyorCode, AActor* MaterialActor, FString& OutError)
+bool UWCSDispatchSubsystem::ConfirmPutToEntry(const FString& TaskId, int32 EntryConveyorCode, FString& OutError)
 {
 	FWCSTaskRuntime* Task = TasksById.Find(TaskId);
 	if (!Task)
 	{
 		OutError = FString::Printf(TEXT("Task not found: %s"), *TaskId);
+		return false;
+	}
+
+	if (Task->State != EWCSTaskState::WaitingEntryPut && Task->State != EWCSTaskState::Pending)
+	{
+		OutError = FString::Printf(TEXT("Task %s is not waiting for entry confirmation."), *TaskId);
 		return false;
 	}
 
@@ -271,13 +276,7 @@ bool UWCSDispatchSubsystem::ConfirmPutToEntry(const FString& TaskId, int32 Entry
 		return false;
 	}
 
-	UWCSMaterialFlowComponent* MaterialComponent = MaterialActor ? MaterialActor->FindComponentByClass<UWCSMaterialFlowComponent>() : nullptr;
-	if (!MaterialComponent)
-	{
-		OutError = TEXT("Confirmed material actor must contain WCSMaterialFlowComponent.");
-		return false;
-	}
-
+	PendingTaskIds.Remove(TaskId);
 	Task->EntryCode = EntryConveyorCode;
 	Task->TargetExitCode = TargetExitCode;
 	SetTaskState(*Task, EWCSTaskState::ActiveOnConveyor);
@@ -291,12 +290,10 @@ bool UWCSDispatchSubsystem::ConfirmPutToEntry(const FString& TaskId, int32 Entry
 	Material.State = EWCSMaterialState::OnConveyor;
 	MaterialsByTaskId.Add(TaskId, Material);
 
-	MaterialComponent->InitializeMaterialFlow(TaskId, EntryConveyorCode);
-	MaterialComponentsByTaskId.Add(TaskId, MaterialComponent);
 	OccupyConveyor(EntryConveyorCode, TaskId);
 
-	TryDispatchActiveMaterials();
-	TryDispatchPendingTasks();
+	StartDispatchTimer();
+	BroadcastMaterialPositions();
 	return true;
 }
 
@@ -317,7 +314,18 @@ bool UWCSDispatchSubsystem::ConfirmMaterialArrived(const FString& TaskId, int32 
 
 	if (Material->State != EWCSMaterialState::Moving)
 	{
+		if (Material->CurrentConveyorCode == ConveyorCode)
+		{
+			return true;
+		}
+
 		OutError = FString::Printf(TEXT("Task %s is not waiting for a material arrival confirmation."), *TaskId);
+		return false;
+	}
+
+	if (Material->PendingMoveConveyorCode != ConveyorCode)
+	{
+		OutError = FString::Printf(TEXT("Task %s expected arrival at conveyor %d, but received %d."), *TaskId, Material->PendingMoveConveyorCode, ConveyorCode);
 		return false;
 	}
 
@@ -325,7 +333,9 @@ bool UWCSDispatchSubsystem::ConfirmMaterialArrived(const FString& TaskId, int32 
 	ReleaseConveyor(PreviousCode, TaskId);
 	OccupyConveyor(ConveyorCode, TaskId);
 
+	Material->PreviousConveyorCode = PreviousCode;
 	Material->CurrentConveyorCode = ConveyorCode;
+	Material->PendingMoveConveyorCode = 0;
 	Material->State = EWCSMaterialState::OnConveyor;
 	Material->BlockReason.Reset();
 	Material->PathIndex = Material->PlannedPath.IndexOfByKey(ConveyorCode);
@@ -334,13 +344,8 @@ bool UWCSDispatchSubsystem::ConfirmMaterialArrived(const FString& TaskId, int32 
 		Material->PathIndex = 0;
 	}
 
-	if (UWCSMaterialFlowComponent* Component = FindMaterialComponent(TaskId))
-	{
-		Component->InitializeMaterialFlow(TaskId, ConveyorCode);
-	}
-
 	TryDispatchActiveMaterials();
-	TryDispatchPendingTasks();
+	BroadcastMaterialPositions();
 	return true;
 }
 
@@ -369,52 +374,15 @@ bool UWCSDispatchSubsystem::ConfirmPickupFromExit(const FString& TaskId, int32 E
 
 	ReleaseConveyor(ExitConveyorCode, TaskId);
 	Material->State = EWCSMaterialState::Completed;
-	MaterialComponentsByTaskId.Remove(TaskId);
 	MaterialsByTaskId.Remove(TaskId);
 	SetTaskState(*Task, EWCSTaskState::Completed);
 
-	TryDispatchActiveMaterials();
-	TryDispatchPendingTasks();
+	BroadcastMaterialPositions();
+	if (!HasActiveMaterials())
+	{
+		StopDispatchTimer();
+	}
 	return true;
-}
-
-void UWCSDispatchSubsystem::RegisterStackerComponent(UWCSStackerTaskComponent* Component)
-{
-	if (!Component)
-	{
-		return;
-	}
-
-	CompactRegisteredComponents();
-	StackerComponents.AddUnique(Component);
-}
-
-void UWCSDispatchSubsystem::UnregisterStackerComponent(UWCSStackerTaskComponent* Component)
-{
-	StackerComponents.Remove(Component);
-}
-
-void UWCSDispatchSubsystem::RegisterMaterialComponent(UWCSMaterialFlowComponent* Component)
-{
-	if (!Component || Component->TaskId.IsEmpty())
-	{
-		return;
-	}
-
-	MaterialComponentsByTaskId.Add(Component->TaskId, Component);
-}
-
-void UWCSDispatchSubsystem::UnregisterMaterialComponent(UWCSMaterialFlowComponent* Component)
-{
-	if (!Component)
-	{
-		return;
-	}
-
-	if (!Component->TaskId.IsEmpty())
-	{
-		MaterialComponentsByTaskId.Remove(Component->TaskId);
-	}
 }
 
 bool UWCSDispatchSubsystem::GetTaskState(const FString& TaskId, FWCSTaskRuntime& OutTask, FString& OutError) const
@@ -450,6 +418,19 @@ TArray<FWCSMaterialRuntime> UWCSDispatchSubsystem::GetAllActiveMaterials() const
 	return Result;
 }
 
+bool UWCSDispatchSubsystem::GetMaterialState(const FString& TaskId, FWCSMaterialRuntime& OutMaterial, FString& OutError) const
+{
+	const FWCSMaterialRuntime* Material = MaterialsByTaskId.Find(TaskId);
+	if (!Material)
+	{
+		OutError = FString::Printf(TEXT("Material for task not found: %s"), *TaskId);
+		return false;
+	}
+
+	OutMaterial = *Material;
+	return true;
+}
+
 TArray<FWCSTaskRuntime> UWCSDispatchSubsystem::GetPendingTasks() const
 {
 	TArray<FWCSTaskRuntime> Result;
@@ -482,6 +463,36 @@ TArray<FWCSTaskRuntime> UWCSDispatchSubsystem::GetBlockedTasks() const
 FString UWCSDispatchSubsystem::GetDispatchDiagnostics() const
 {
 	return LastDiagnostic;
+}
+
+void UWCSDispatchSubsystem::SetDispatchSpeedMultiplier(float InMultiplier)
+{
+	DispatchSpeedMultiplier = FMath::Max(InMultiplier, 0.01f);
+
+	if (UWorld* World = GetWorld())
+	{
+		if (World->GetTimerManager().IsTimerActive(DispatchTimerHandle))
+		{
+			StartDispatchTimer();
+		}
+	}
+
+	BroadcastDiagnostic(FString::Printf(TEXT("Dispatch speed multiplier set to %.2f, effective interval %.3fs."),
+		DispatchSpeedMultiplier,
+		GetEffectiveDispatchIntervalSeconds()));
+}
+
+float UWCSDispatchSubsystem::GetEffectiveDispatchIntervalSeconds() const
+{
+	const float SafeBaseInterval = FMath::Max(DispatchUpdateIntervalSeconds, 0.05f);
+	const float SafeMultiplier = FMath::Max(DispatchSpeedMultiplier, 0.01f);
+	return FMath::Max(SafeBaseInterval / SafeMultiplier, 0.05f);
+}
+
+void UWCSDispatchSubsystem::Deinitialize()
+{
+	StopDispatchTimer();
+	Super::Deinitialize();
 }
 
 FString UWCSDispatchSubsystem::GenerateTaskId()
@@ -740,55 +751,6 @@ void UWCSDispatchSubsystem::MarkTaskBlocked(const FString& TaskId, const FString
 	OnTaskBlocked.Broadcast(TaskId, Reason);
 }
 
-void UWCSDispatchSubsystem::TryDispatchPendingTasks()
-{
-	CompactRegisteredComponents();
-	PendingTaskIds.Sort([this](const FString& A, const FString& B)
-	{
-		const FWCSTaskRuntime* TaskA = TasksById.Find(A);
-		const FWCSTaskRuntime* TaskB = TasksById.Find(B);
-		if (!TaskA || !TaskB)
-		{
-			return A < B;
-		}
-		if (TaskA->Priority != TaskB->Priority)
-		{
-			return TaskA->Priority > TaskB->Priority;
-		}
-		return TaskA->CreatedTimeSeconds < TaskB->CreatedTimeSeconds;
-	});
-
-	for (int32 Index = 0; Index < PendingTaskIds.Num();)
-	{
-		const FString TaskId = PendingTaskIds[Index];
-		FWCSTaskRuntime* Task = TasksById.Find(TaskId);
-		if (!Task || Task->State != EWCSTaskState::Pending)
-		{
-			PendingTaskIds.RemoveAt(Index);
-			continue;
-		}
-
-		UWCSStackerTaskComponent* Stacker = FindAvailableStackerForEntry(Task->EntryCode);
-		if (!Stacker)
-		{
-			++Index;
-			continue;
-		}
-
-		SetTaskState(*Task, EWCSTaskState::WaitingEntryPut);
-		PendingTaskIds.RemoveAt(Index);
-
-		if (Task->EntryCode > 0)
-		{
-			Stacker->RequestPutToEntry(Task->TaskId, Task->EntryCode);
-		}
-		else
-		{
-			Stacker->RequestOutboundTask(Task->TaskId, 0);
-		}
-	}
-}
-
 void UWCSDispatchSubsystem::TryDispatchActiveMaterials()
 {
 	TArray<FString> TaskIds;
@@ -811,7 +773,7 @@ void UWCSDispatchSubsystem::TryDispatchActiveMaterials()
 	for (const FString& TaskId : TaskIds)
 	{
 		FWCSMaterialRuntime* Material = MaterialsByTaskId.Find(TaskId);
-		if (!Material || Material->State == EWCSMaterialState::Moving || Material->State == EWCSMaterialState::Completed)
+		if (!Material || Material->State == EWCSMaterialState::Completed)
 		{
 			continue;
 		}
@@ -854,23 +816,21 @@ void UWCSDispatchSubsystem::TryDispatchActiveMaterials()
 			continue;
 		}
 
-		UWCSMaterialFlowComponent* MaterialComponent = FindMaterialComponent(TaskId);
-		if (!MaterialComponent)
-		{
-			Material->State = EWCSMaterialState::BlockedByNextOccupied;
-			MarkTaskBlocked(TaskId, FString::Printf(TEXT("Task %s has no bound WCSMaterialFlowComponent."), *TaskId));
-			continue;
-		}
+		const int32 PreviousCode = Material->CurrentConveyorCode;
+		ReleaseConveyor(PreviousCode, TaskId);
+		OccupyConveyor(NextConveyorCode, TaskId);
 
-		FWCSConveyorRuntimeState* NextState = ConveyorStates.Find(NextConveyorCode);
-		if (NextState)
-		{
-			NextState->ReservedByTaskId = TaskId;
-		}
-
-		Material->State = EWCSMaterialState::Moving;
+		Material->PreviousConveyorCode = PreviousCode;
+		Material->CurrentConveyorCode = NextConveyorCode;
+		Material->PendingMoveConveyorCode = 0;
+		Material->PathIndex = NextIndex;
+		Material->State = EWCSMaterialState::OnConveyor;
 		Material->BlockReason.Reset();
-		MaterialComponent->RequestMoveToConveyor(TaskId, Material->CurrentConveyorCode, NextConveyorCode);
+		if (FWCSTaskRuntime* Task = TasksById.Find(TaskId))
+		{
+			SetTaskState(*Task, EWCSTaskState::ActiveOnConveyor);
+		}
+		OnMaterialMoveRequested.Broadcast(TaskId, PreviousCode, NextConveyorCode);
 	}
 }
 
@@ -878,14 +838,6 @@ void UWCSDispatchSubsystem::TryRequestExitPickup(FWCSMaterialRuntime& Material)
 {
 	if (Material.bExitPickupRequested)
 	{
-		return;
-	}
-
-	UWCSStackerTaskComponent* ExitDevice = FindAvailableStackerForExit(Material.TargetExitCode);
-	if (!ExitDevice)
-	{
-		Material.State = EWCSMaterialState::WaitingExitPickup;
-		MarkTaskBlocked(Material.TaskId, FString::Printf(TEXT("Task %s waits for exit pickup at conveyor %d."), *Material.TaskId, Material.TargetExitCode));
 		return;
 	}
 
@@ -897,53 +849,83 @@ void UWCSDispatchSubsystem::TryRequestExitPickup(FWCSMaterialRuntime& Material)
 		SetTaskState(*Task, EWCSTaskState::WaitingExitPickup);
 	}
 
-	ExitDevice->RequestPickupFromExit(Material.TaskId, Material.TargetExitCode);
+	OnMaterialArrivedExit.Broadcast(Material.TaskId, Material.TargetExitCode);
 }
 
-UWCSStackerTaskComponent* UWCSDispatchSubsystem::FindAvailableStackerForEntry(int32 EntryCode) const
+void UWCSDispatchSubsystem::StartDispatchTimer()
 {
-	for (const TWeakObjectPtr<UWCSStackerTaskComponent>& WeakComponent : StackerComponents)
+	UWorld* World = GetWorld();
+	if (!World)
 	{
-		UWCSStackerTaskComponent* Component = WeakComponent.Get();
-		if (Component && !Component->bBusy && Component->SupportsEntry(EntryCode))
+		return;
+	}
+
+	const float Interval = GetEffectiveDispatchIntervalSeconds();
+	World->GetTimerManager().SetTimer(DispatchTimerHandle, this, &UWCSDispatchSubsystem::TickDispatch, Interval, true, Interval);
+}
+
+void UWCSDispatchSubsystem::StopDispatchTimer()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DispatchTimerHandle);
+	}
+}
+
+void UWCSDispatchSubsystem::TickDispatch()
+{
+	if (!HasActiveMaterials())
+	{
+		StopDispatchTimer();
+		return;
+	}
+
+	TryDispatchActiveMaterials();
+	BroadcastMaterialPositions();
+}
+
+void UWCSDispatchSubsystem::BroadcastMaterialPositions()
+{
+	TArray<FWCSMaterialPositionUpdate> Updates;
+	for (const TPair<FString, FWCSMaterialRuntime>& Pair : MaterialsByTaskId)
+	{
+		const FWCSMaterialRuntime& Material = Pair.Value;
+		if (Material.State == EWCSMaterialState::Completed)
 		{
-			return Component;
+			continue;
+		}
+
+		FWCSMaterialPositionUpdate Update;
+		Update.TaskId = Material.TaskId;
+		Update.PreviousConveyorCode = Material.PreviousConveyorCode;
+		Update.CurrentConveyorCode = Material.CurrentConveyorCode;
+		Update.TargetExitCode = Material.TargetExitCode;
+		Update.State = Material.State;
+		Update.Progress = 1.0f;
+		Update.BlockReason = Material.BlockReason;
+
+		const int32 CurrentIndex = Material.PlannedPath.IndexOfByKey(Material.CurrentConveyorCode);
+		if (Material.PlannedPath.IsValidIndex(CurrentIndex + 1))
+		{
+			Update.NextConveyorCode = Material.PlannedPath[CurrentIndex + 1];
+		}
+
+		Updates.Add(Update);
+	}
+
+	OnMaterialPositionsUpdated.Broadcast(Updates);
+}
+
+bool UWCSDispatchSubsystem::HasActiveMaterials() const
+{
+	for (const TPair<FString, FWCSMaterialRuntime>& Pair : MaterialsByTaskId)
+	{
+		if (Pair.Value.State != EWCSMaterialState::Completed)
+		{
+			return true;
 		}
 	}
-	return nullptr;
-}
-
-UWCSStackerTaskComponent* UWCSDispatchSubsystem::FindAvailableStackerForExit(int32 ExitCode) const
-{
-	for (const TWeakObjectPtr<UWCSStackerTaskComponent>& WeakComponent : StackerComponents)
-	{
-		UWCSStackerTaskComponent* Component = WeakComponent.Get();
-		if (Component && !Component->bBusy && Component->SupportsExit(ExitCode))
-		{
-			return Component;
-		}
-	}
-	return nullptr;
-}
-
-UWCSMaterialFlowComponent* UWCSDispatchSubsystem::FindMaterialComponent(const FString& TaskId) const
-{
-	if (const TWeakObjectPtr<UWCSMaterialFlowComponent>* WeakComponent = MaterialComponentsByTaskId.Find(TaskId))
-	{
-		if (WeakComponent->IsValid())
-		{
-			return WeakComponent->Get();
-		}
-	}
-	return nullptr;
-}
-
-void UWCSDispatchSubsystem::CompactRegisteredComponents()
-{
-	StackerComponents.RemoveAll([](const TWeakObjectPtr<UWCSStackerTaskComponent>& Component)
-	{
-		return !Component.IsValid();
-	});
+	return false;
 }
 
 void UWCSDispatchSubsystem::BroadcastDiagnostic(const FString& Message)
