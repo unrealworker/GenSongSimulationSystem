@@ -16341,16 +16341,26 @@ namespace AGVAlgorithm
 
 		private static int StabilizeAngle(int previousTh, int rawTh, double elapsedSeconds)
 		{
+			previousTh %= 360;
+			if (previousTh < 0)
+			{
+				previousTh += 360;
+			}
+			rawTh %= 360;
+			if (rawTh < 0)
+			{
+				rawTh += 360;
+			}
 			int delta = rawTh - previousTh;
-			while (delta > 1800)
+			while (delta > 180)
 			{
-				delta -= 3600;
+				delta -= 360;
 			}
-			while (delta < -1800)
+			while (delta < -180)
 			{
-				delta += 3600;
+				delta += 360;
 			}
-			int maxDelta = Math.Max(10, (int)Math.Round(900.0 * elapsedSeconds));
+			int maxDelta = Math.Max(1, (int)Math.Round(90.0 * elapsedSeconds));
 			if (Math.Abs(delta) <= maxDelta)
 			{
 				return rawTh;
@@ -16358,11 +16368,11 @@ namespace AGVAlgorithm
 			int stabilized = previousTh + Math.Sign(delta) * maxDelta;
 			while (stabilized < 0)
 			{
-				stabilized += 3600;
+				stabilized += 360;
 			}
-			while (stabilized >= 3600)
+			while (stabilized >= 360)
 			{
-				stabilized -= 3600;
+				stabilized -= 360;
 			}
 			return stabilized;
 		}
