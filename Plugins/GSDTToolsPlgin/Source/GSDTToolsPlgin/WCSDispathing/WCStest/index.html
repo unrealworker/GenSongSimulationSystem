@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WCS 输送线调度验证</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <section class="toolbar" aria-label="WCS 调度控制">
+      <div class="control-group">
+        <button id="uploadTopologyBtn" type="button">上传拓扑</button>
+        <button id="submitTaskBtn" type="button">下发出库任务</button>
+        <button id="submitBatchBtn" type="button">连续下发 3 个</button>
+      </div>
+
+      <div class="control-group">
+        <label>
+          入口
+          <select id="entrySelect"></select>
+        </label>
+        <label>
+          出口
+          <select id="exitSelect"></select>
+        </label>
+        <label>
+          优先级
+          <input id="priorityInput" type="number" value="5" min="0" max="99">
+        </label>
+        <label>
+          调度倍率
+          <input id="speedMultiplierInput" type="number" value="1" min="0.1" max="10" step="0.1">
+        </label>
+      </div>
+
+      <div class="control-group">
+        <button id="confirmEntryBtn" type="button">确认入口放货</button>
+        <button id="confirmExitBtn" type="button">确认出口取走</button>
+        <button id="resetBtn" type="button">重置</button>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <section class="map-panel">
+        <div class="panel-title">
+          <h1>输送线拓扑验证</h1>
+          <span id="summaryText">等待上传拓扑</span>
+        </div>
+        <svg id="mapSvg" viewBox="0 0 1040 420" role="img" aria-label="输送线拓扑图"></svg>
+      </section>
+
+      <aside class="side-panel">
+        <section class="panel-block">
+          <h2>任务</h2>
+          <div id="taskList" class="task-list"></div>
+        </section>
+
+        <section class="panel-block">
+          <h2>输送线占用</h2>
+          <div id="occupancyList" class="compact-list"></div>
+        </section>
+
+        <section class="panel-block">
+          <h2>事件日志</h2>
+          <div id="logList" class="log-list"></div>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

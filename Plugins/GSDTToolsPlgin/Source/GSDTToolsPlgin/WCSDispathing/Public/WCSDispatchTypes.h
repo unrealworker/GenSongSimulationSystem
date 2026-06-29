@@ -86,7 +86,13 @@ struct GSDTTOOLSPLGIN_API FWCSMaterialRuntime
 	FString TaskId;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	int32 PreviousConveyorCode = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
 	int32 CurrentConveyorCode = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	int32 PendingMoveConveyorCode = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
 	int32 TargetExitCode = 0;
@@ -105,6 +111,36 @@ struct GSDTTOOLSPLGIN_API FWCSMaterialRuntime
 
 	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
 	bool bExitPickupRequested = false;
+};
+
+USTRUCT(BlueprintType)
+struct GSDTTOOLSPLGIN_API FWCSMaterialPositionUpdate
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	FString TaskId;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	int32 PreviousConveyorCode = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	int32 CurrentConveyorCode = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	int32 NextConveyorCode = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	int32 TargetExitCode = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	EWCSMaterialState State = EWCSMaterialState::WaitingEntryAck;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	float Progress = 1.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|WCS Dispatching")
+	FString BlockReason;
 };
 
 USTRUCT(BlueprintType)
