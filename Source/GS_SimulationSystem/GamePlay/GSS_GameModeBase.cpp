@@ -43,7 +43,14 @@ ULanguageComponent* AGSS_GameModeBase::GetLanguageComponent() const
 
 void AGSS_GameModeBase::SetTimeFactor(float NewTimeFactor)
 {
-	TimeFactor = FMath::Clamp(NewTimeFactor,0.1,5);
+	const float ClampedTimeFactor = FMath::Clamp(NewTimeFactor, 0.1f, 5.0f);
+	if (FMath::IsNearlyEqual(TimeFactor, ClampedTimeFactor))
+	{
+		return;
+	}
+
+	TimeFactor = ClampedTimeFactor;
+	OnTimeFactorChanged.Broadcast(TimeFactor);
 }
 
 void AGSS_GameModeBase::SetFlowState(EGSS_FlowState NewFlowState)
