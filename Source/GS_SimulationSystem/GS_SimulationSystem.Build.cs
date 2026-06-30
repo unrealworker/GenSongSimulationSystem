@@ -8,7 +8,7 @@ public class GS_SimulationSystem : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "SmartWarehousePlatform", "SlateCore" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "SmartWarehousePlatform", "Slate", "SlateCore" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "ImageCore", "ImageWrapper", "Json", "JsonUtilities" });
 

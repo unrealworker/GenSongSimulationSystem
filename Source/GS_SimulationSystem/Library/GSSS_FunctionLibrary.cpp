@@ -4,8 +4,10 @@
 #include "../Library/GSSS_FunctionLibrary.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "JsonObjectConverter.h"
+#include "Layout/WidgetPath.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
@@ -574,6 +576,36 @@ bool UGSSS_FunctionLibrary::SetFullscreenMode(float ResolutionScale)
 bool UGSSS_FunctionLibrary::SetWindowedFullscreenMode(float ResolutionScale)
 {
     return ApplyWindowSettings(EWindowMode::WindowedFullscreen, 0, 0, ResolutionScale);
+}
+
+bool UGSSS_FunctionLibrary::IsMouseOverHitTestableUI()
+{
+    if (!FSlateApplication::IsInitialized())
+    {
+        return false;
+    }
+
+    FSlateApplication& SlateApplication = FSlateApplication::Get();
+    const FVector2D CursorPosition = SlateApplication.GetCursorPos();
+    const TArray<TSharedRef<SWindow>> InteractiveWindows = SlateApplication.GetInteractiveTopLevelWindows();
+    const FWidgetPath WidgetPath = SlateApplication.LocateWindowUnderMouse(CursorPosition, InteractiveWindows, true);
+
+    if (!WidgetPath.IsValid())
+    {
+        return false;
+    }
+
+    static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+    for (int32 WidgetIndex = 0; WidgetIndex < WidgetPath.Widgets.Num(); ++WidgetIndex)
+    {
+        const FArrangedWidget& ArrangedWidget = WidgetPath.Widgets[WidgetIndex];
+        if (ArrangedWidget.Widget->GetType() == ObjectWidgetType)
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool UGSSS_FunctionLibrary::StructToString(const int32& StructValue, FString& OutString)
