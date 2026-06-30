@@ -147,6 +147,8 @@ public:
 	int32 NowPackageNumber = 0;
 	UPROPERTY(BlueprintReadWrite,Category="PackageGenerator")
 	int32 ExpectantPackageNumber = 0;
+	UPROPERTY(BlueprintReadWrite,Category="PackageGenerator")
+	int32 CompletedPackageTaskNumber = 0;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageGenerator")
 	int32 PalletType = 1;
 

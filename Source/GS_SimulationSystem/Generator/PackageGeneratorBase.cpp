@@ -40,6 +40,7 @@ void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, i
 	MaxPackageNumber = InMaxPackageNumber;
 	NowPackageNumber = InNowPackageNumber;
 	ExpectantPackageNumber = InNowPackageNumber;
+	CompletedPackageTaskNumber = 0;
 	PalletType = InPalletType;
 	const int32 PreviousTaskNumber = PackageTaskPool.Num();
 	if (PreviousTaskNumber > 0)
@@ -179,6 +180,7 @@ void APackageGeneratorBase::ResetPackageGenerator()
 	MaxPackageNumber = InitialMaxPackageNumber;
 	NowPackageNumber = InitialNowPackageNumber;
 	ExpectantPackageNumber = InitialNowPackageNumber;
+	CompletedPackageTaskNumber = 0;
 	PalletType = InitialPalletType;
 	PackageTaskType = InitialPackageTaskType;
 	TaskType = InitialTaskType;
@@ -352,6 +354,7 @@ bool APackageGeneratorBase::ExecutePackageTask(int32 TransportPackageNumber, int
 	const int32 PreviousTaskNumber = PackageTaskPool.Num();
 	PackageTaskPool.Remove(MatchedTaskKey);
 	SetNowPackageNumberAfterTaskExecution(FMath::Max(NowPackageNumber - MatchedTask->GetTransportPackageNumber(), 0));
+	++CompletedPackageTaskNumber;
 	HandlePackageTaskExecuted(MatchedTask);
 	BroadcastPackageTaskNumberChanged(PreviousTaskNumber, PackageTaskPool.Num());
 	RecyclePackageTask(MatchedTask);
