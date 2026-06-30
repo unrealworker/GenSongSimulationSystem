@@ -66,6 +66,7 @@ Build/*/**
 !Plugins/**/Binaries/ThirdParty/**
 !Plugins/**/Source/
 !Plugins/**/Source/**
+Plugins/**/*.log
 # Built data for maps
 *_BuiltData.uasset
 
