@@ -41,6 +41,16 @@ bool ATaskEndPointBase::IsTaskEndPointEnabled() const
 	return bTaskEndPointEnabled;
 }
 
+FVector ATaskEndPointBase::GetStartPointWorldLocation_Implementation() const
+{
+	return GetActorLocation();
+}
+
+FVector ATaskEndPointBase::GetEndPointWorldLocation_Implementation() const
+{
+	return GetActorLocation();
+}
+
 TMap<FString, FString> ATaskEndPointBase::GetEditorActorCustomParam_Implementation()
 {
 	TMap<FString, FString> CustomParam;

@@ -52,6 +52,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
 	void ClearAllTasks();
 
+	UFUNCTION(BlueprintPure, Category="TaskGenerator")
+	UPackageTaskBase* FindTaskByID(int32 TaskID) const;
+
 	//期望每个任务运输的数量
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="TaskGenerator")
 	int32 TransportPackageNumber = 1;
@@ -68,6 +71,9 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="TaskGenerator")
 	TMap<int32, TObjectPtr<UPackageTaskBase>> WaitingTaskPool;
+
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="TaskGenerator")
+	TMap<int32, TObjectPtr<UPackageTaskBase>> AllTaskPool;
 
 	// 任务已生成并进入等待任务池，此时还没有真正加入物料生成器任务池，需要后续调用 ConfirmGenerateTask 确认。
 	UPROPERTY(BlueprintAssignable, Category="TaskGenerator", meta=(DisplayName="任务已生成（等待确认）", ToolTip="任务对象已创建并放入任务生成器的等待任务池，此时还没有真正加入物料生成器任务池。需要后续调用 ConfirmGenerateTask 确认任务。"))
@@ -93,6 +99,9 @@ private:
 	void UpdateTaskGenerateElapsedSeconds();
 	bool DoesTaskTypeNeedEndPoint(EGSS_PackageTaskType InPackageTaskType) const;
 	int32 ResolveTaskEndPointForTaskType(EGSS_PackageTaskType InPackageTaskType);
+	int32 ResolveTaskEndPointForTaskType(EGSS_PackageTaskType InPackageTaskType, AActor*& OutTaskEndPointActor);
+	FVector ResolveStartPointWorldLocation(APackageGeneratorBase* PackageGenerator) const;
+	FVector ResolveEndPointWorldLocation(EGSS_PackageTaskType InPackageTaskType, AActor* TaskEndPointActor) const;
 	UFUNCTION()
 	void HandleFlowStateChanged(EGSS_FlowState NewFlowState);
 	// 确保当前任务终点策略对象已创建，并与枚举配置一致。
@@ -104,7 +113,12 @@ private:
 
 	int32 GetWaitingTaskCountForGenerator(const APackageGeneratorBase* PackageGenerator) const;
 	int32 GetWaitingTransportPackageNumberForGenerator(const APackageGeneratorBase* PackageGenerator) const;
-	UPackageTaskBase* BuildWaitingTask(APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber);
+	UPackageTaskBase* BuildWaitingTask(
+		APackageGeneratorBase* PackageGenerator,
+		int32 EndPoint,
+		int32 CurrentTransportPackageNumber,
+		const FVector& StartPointWorldLocation,
+		const FVector& EndPointWorldLocation);
 	void BroadcastTaskGenerated(UPackageTaskBase* GeneratedTask);
 	void BroadcastTaskConfirmed(UPackageTaskBase* ConfirmedTask);
 	int32 GenerateTaskID();

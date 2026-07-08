@@ -4,6 +4,8 @@
 #include "TaskGeneratorBase.h"
 
 #include "EngineUtils.h"
+#include "../Interface/AGVTaskDataInterface.h"
+#include "../Interface/TaskEndPointProviderInterface.h"
 #include "../GamePlay/GSS_GameModeBase.h"
 #include "PackageGeneratorBase.h"
 #include "PackageGenerator_FixedNumTaskEndPoint.h"
@@ -93,7 +95,8 @@ void ATaskGeneratorBase::SetTaskEndPointStrategy(EGSS_TaskEndPointStrategy NewTa
 int32 ATaskGeneratorBase::GetTaskEndPoint()
 {
 	EnsureTaskEndPointStrategyObj();
-	TaskEndPoint = IsValid(TaskEndPointStrategyObj) ? TaskEndPointStrategyObj->GetTaskEndPoint(GetTaskEndPoints()) : 0;
+	AActor* SelectedTaskEndPointActor = nullptr;
+	TaskEndPoint = IsValid(TaskEndPointStrategyObj) ? TaskEndPointStrategyObj->GetTaskEndPointWithActor(GetTaskEndPoints(), SelectedTaskEndPointActor) : 0;
 	return TaskEndPoint;
 }
 
@@ -127,6 +130,11 @@ bool ATaskGeneratorBase::ConfirmGenerateTask(int32 TaskID)
 	return true;
 }
 
+UPackageTaskBase* ATaskGeneratorBase::FindTaskByID(int32 TaskID) const
+{
+	return AllTaskPool.FindRef(TaskID);
+}
+
 void ATaskGeneratorBase::ClearAllTasks()
 {
 	for (const TPair<int32, TObjectPtr<UPackageTaskBase>>& WaitingTaskPair : WaitingTaskPool)
@@ -140,6 +148,7 @@ void ATaskGeneratorBase::ClearAllTasks()
 
 	WaitingTaskPool.Empty();
 	WaitingTaskPackageGenerators.Empty();
+	AllTaskPool.Empty();
 	LastTaskGenerateTimeSeconds.Empty();
 
 	RefreshPackageGenerators();
@@ -282,7 +291,43 @@ bool ATaskGeneratorBase::DoesTaskTypeNeedEndPoint(EGSS_PackageTaskType InPackage
 
 int32 ATaskGeneratorBase::ResolveTaskEndPointForTaskType(EGSS_PackageTaskType InPackageTaskType)
 {
-	return DoesTaskTypeNeedEndPoint(InPackageTaskType) ? GetTaskEndPoint() : 0;
+	AActor* SelectedTaskEndPointActor = nullptr;
+	return ResolveTaskEndPointForTaskType(InPackageTaskType, SelectedTaskEndPointActor);
+}
+
+int32 ATaskGeneratorBase::ResolveTaskEndPointForTaskType(EGSS_PackageTaskType InPackageTaskType, AActor*& OutTaskEndPointActor)
+{
+	OutTaskEndPointActor = nullptr;
+	if (!DoesTaskTypeNeedEndPoint(InPackageTaskType))
+	{
+		TaskEndPoint = 0;
+		return TaskEndPoint;
+	}
+
+	EnsureTaskEndPointStrategyObj();
+	TaskEndPoint = IsValid(TaskEndPointStrategyObj)
+		? TaskEndPointStrategyObj->GetTaskEndPointWithActor(GetTaskEndPoints(), OutTaskEndPointActor)
+		: 0;
+	return TaskEndPoint;
+}
+
+FVector ATaskGeneratorBase::ResolveStartPointWorldLocation(APackageGeneratorBase* PackageGenerator) const
+{
+	return IsValid(PackageGenerator) && PackageGenerator->GetClass()->ImplementsInterface(UAGVTaskDataInterface::StaticClass())
+		? IAGVTaskDataInterface::Execute_GetStartPointWorldLocation(PackageGenerator)
+		: FVector::ZeroVector;
+}
+
+FVector ATaskGeneratorBase::ResolveEndPointWorldLocation(EGSS_PackageTaskType InPackageTaskType, AActor* TaskEndPointActor) const
+{
+	if (!DoesTaskTypeNeedEndPoint(InPackageTaskType))
+	{
+		return FVector::ZeroVector;
+	}
+
+	return IsValid(TaskEndPointActor) && TaskEndPointActor->GetClass()->ImplementsInterface(UAGVTaskDataInterface::StaticClass())
+		? IAGVTaskDataInterface::Execute_GetEndPointWorldLocation(TaskEndPointActor)
+		: FVector::ZeroVector;
 }
 
 void ATaskGeneratorBase::EnsureTaskEndPointStrategyObj()
@@ -318,14 +363,21 @@ void ATaskGeneratorBase::HandleGenerateTimerTick()
 
 		const int32 AvailablePackageNumber = PackageGenerator->GetExpectantPackageNumber() - GetWaitingTransportPackageNumberForGenerator(PackageGenerator);
 		const int32 CurrentTransportPackageNumber = FMath::Min(TransportPackageNumber, AvailablePackageNumber);
-		const int32 CurrentTaskEndPoint = ResolveTaskEndPointForTaskType(PackageGenerator->PackageTaskType);
-		UPackageTaskBase* NewTask = BuildWaitingTask(PackageGenerator, CurrentTaskEndPoint, CurrentTransportPackageNumber);
+		AActor* SelectedTaskEndPointActor = nullptr;
+		const int32 CurrentTaskEndPoint = ResolveTaskEndPointForTaskType(PackageGenerator->PackageTaskType, SelectedTaskEndPointActor);
+		UPackageTaskBase* NewTask = BuildWaitingTask(
+			PackageGenerator,
+			CurrentTaskEndPoint,
+			CurrentTransportPackageNumber,
+			ResolveStartPointWorldLocation(PackageGenerator),
+			ResolveEndPointWorldLocation(PackageGenerator->PackageTaskType, SelectedTaskEndPointActor));
 		if (!IsValid(NewTask))
 		{
 			continue;
 		}
 		
 		WaitingTaskPool.Add(NewTask->GetTaskID(), NewTask);
+		AllTaskPool.Add(NewTask->GetTaskID(), NewTask);
 		WaitingTaskPackageGenerators.Add(NewTask->GetTaskID(), PackageGenerator);
 		LastTaskGenerateTimeSeconds.Add(PackageGenerator, TaskGenerateElapsedSeconds);
 		BroadcastTaskGenerated(NewTask);
@@ -396,10 +448,20 @@ int32 ATaskGeneratorBase::GetWaitingTransportPackageNumberForGenerator(const APa
 	return WaitingTransportPackageNumber;
 }
 
-UPackageTaskBase* ATaskGeneratorBase::BuildWaitingTask(APackageGeneratorBase* PackageGenerator, int32 EndPoint, int32 CurrentTransportPackageNumber)
+UPackageTaskBase* ATaskGeneratorBase::BuildWaitingTask(
+	APackageGeneratorBase* PackageGenerator,
+	int32 EndPoint,
+	int32 CurrentTransportPackageNumber,
+	const FVector& StartPointWorldLocation,
+	const FVector& EndPointWorldLocation)
 {
 	return IsValid(PackageGenerator)
-		? PackageGenerator->BuildPackageTask(GenerateTaskID(), CurrentTransportPackageNumber, EndPoint)
+		? PackageGenerator->BuildPackageTask(
+			GenerateTaskID(),
+			CurrentTransportPackageNumber,
+			EndPoint,
+			StartPointWorldLocation,
+			EndPointWorldLocation)
 		: nullptr;
 }
 

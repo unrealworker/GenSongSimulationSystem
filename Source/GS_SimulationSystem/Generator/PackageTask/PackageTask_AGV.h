@@ -18,9 +18,13 @@ struct FPackageTransportTask
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask|AGV")
 	int32 StartPoint = 1000;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask|AGV")
+	FVector StartPointWorldLocation = FVector::ZeroVector;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask|AGV")
 	int32 StartMapId = 0;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask|AGV")
 	int32 EndPoint = 0;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask|AGV")
+	FVector EndPointWorldLocation = FVector::ZeroVector;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask|AGV")
 	int32 EndMapId = 0;
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PackageTask|AGV")
@@ -39,8 +43,10 @@ public:
 		int32 InTaskID,
 		int32 InTaskType,
 		int32 InStartPoint,
+		const FVector& InStartPointWorldLocation,
 		int32 InStartMapId,
 		int32 InEndPoint,
+		const FVector& InEndPointWorldLocation,
 		int32 InEndMapId,
 		int32 InTransportPackageNumber,
 		int32 InPalletType);

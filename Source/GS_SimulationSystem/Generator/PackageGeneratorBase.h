@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "../Interface/AGVTaskDataInterface.h"
 #include "../Interface/EditorActorCustomParamInterface.h"
 #include "PackageTask/PackageTaskBase.h"
 #include "PackageGeneratorBase.generated.h"
@@ -18,7 +19,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPackageTaskCreated, UPackageTaskB
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPackageGeneratorReset);
 
 UCLASS(Abstract)
-class GS_SIMULATIONSYSTEM_API APackageGeneratorBase : public AActor,public IEditorActorCustomParamInterface
+class GS_SIMULATIONSYSTEM_API APackageGeneratorBase : public AActor, public IEditorActorCustomParamInterface, public IAGVTaskDataInterface
 {
 	GENERATED_BODY()
 
@@ -81,7 +82,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="PackageGenerator")
 	bool AddPackageTask(UPackageTaskBase* NewTask);
 
-	UPackageTaskBase* BuildPackageTask(int32 TaskID, int32 TransportPackageNumber, int32 EndPoint = 0);
+	UPackageTaskBase* BuildPackageTask(
+		int32 TaskID,
+		int32 TransportPackageNumber,
+		int32 EndPoint = 0,
+		const FVector& StartPointWorldLocation = FVector::ZeroVector,
+		const FVector& EndPointWorldLocation = FVector::ZeroVector);
 	void RecyclePackageTask(UPackageTaskBase* Task);
 
 	// 判断当前货物生成器自身是否可以接收指定数量的运输任务，子类可重写扩展条件。
@@ -262,4 +268,6 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	
 	virtual TMap<FString, FString> GetEditorActorCustomParam_Implementation() override;
+	virtual FVector GetStartPointWorldLocation_Implementation() const override;
+	virtual FVector GetEndPointWorldLocation_Implementation() const override;
 };

@@ -18,6 +18,10 @@ public:
 	int32 GetTaskEndPoint(const TArray<AActor*>& TaskEndPoints);
 	virtual int32 GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints);
 
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="TaskEndPointStrategy")
+	int32 GetTaskEndPointWithActor(const TArray<AActor*>& TaskEndPoints, AActor*& OutTaskEndPointActor);
+	virtual int32 GetTaskEndPointWithActor_Implementation(const TArray<AActor*>& TaskEndPoints, AActor*& OutTaskEndPointActor);
+
 protected:
 	bool TryParseTaskEndPoint(const AActor* TaskEndPoint, int32& OutEndPoint) const;
 };

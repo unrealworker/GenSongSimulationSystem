@@ -5,12 +5,20 @@
 
 int32 UTEP_OrderStrategyObj::GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints)
 {
+	AActor* SelectedTaskEndPointActor = nullptr;
+	return GetTaskEndPointWithActor(TaskEndPoints, SelectedTaskEndPointActor);
+}
+
+int32 UTEP_OrderStrategyObj::GetTaskEndPointWithActor_Implementation(const TArray<AActor*>& TaskEndPoints, AActor*& OutTaskEndPointActor)
+{
 	if (TaskEndPoints.IsEmpty())
 	{
 		NextTaskEndPointIndex = 0;
+		OutTaskEndPointActor = nullptr;
 		return 0;
 	}
 
+	OutTaskEndPointActor = nullptr;
 	NextTaskEndPointIndex %= TaskEndPoints.Num();
 	for (int32 AttemptCount = 0; AttemptCount < TaskEndPoints.Num(); ++AttemptCount)
 	{
@@ -20,6 +28,7 @@ int32 UTEP_OrderStrategyObj::GetTaskEndPoint_Implementation(const TArray<AActor*
 		int32 EndPoint = 0;
 		if (TryParseTaskEndPoint(TaskEndPoints[CurrentIndex], EndPoint))
 		{
+			OutTaskEndPointActor = TaskEndPoints[CurrentIndex];
 			return EndPoint;
 		}
 	}

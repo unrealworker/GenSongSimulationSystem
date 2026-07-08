@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "../Interface/AGVTaskDataInterface.h"
 #include "../Interface/EditorActorCustomParamInterface.h"
 #include "../Interface/TaskEndPointProviderInterface.h"
 #include "GameFramework/Actor.h"
@@ -11,7 +12,7 @@
 class UEditorActorParamComponent;
 
 UCLASS()
-class GS_SIMULATIONSYSTEM_API ATaskEndPointBase : public AActor, public IEditorActorCustomParamInterface, public ITaskEndPointProviderInterface
+class GS_SIMULATIONSYSTEM_API ATaskEndPointBase : public AActor, public IEditorActorCustomParamInterface, public ITaskEndPointProviderInterface, public IAGVTaskDataInterface
 {
 	GENERATED_BODY()
 
@@ -30,6 +31,8 @@ public:
 
 	virtual FString GetTaskEndPointValue() const override;
 	virtual bool IsTaskEndPointEnabled() const override;
+	virtual FVector GetStartPointWorldLocation_Implementation() const override;
+	virtual FVector GetEndPointWorldLocation_Implementation() const override;
 
 	virtual TMap<FString, FString> GetEditorActorCustomParam_Implementation() override;
 

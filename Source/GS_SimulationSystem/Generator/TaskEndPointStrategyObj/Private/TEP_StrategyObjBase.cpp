@@ -8,6 +8,13 @@
 
 int32 UTEP_StrategyObjBase::GetTaskEndPoint_Implementation(const TArray<AActor*>& TaskEndPoints)
 {
+	AActor* SelectedTaskEndPointActor = nullptr;
+	return GetTaskEndPointWithActor(TaskEndPoints, SelectedTaskEndPointActor);
+}
+
+int32 UTEP_StrategyObjBase::GetTaskEndPointWithActor_Implementation(const TArray<AActor*>& TaskEndPoints, AActor*& OutTaskEndPointActor)
+{
+	OutTaskEndPointActor = nullptr;
 	return 0;
 }
 

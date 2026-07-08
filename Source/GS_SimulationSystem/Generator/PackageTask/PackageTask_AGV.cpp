@@ -6,8 +6,10 @@ void UPackageTask_AGV::InitializeAGVTask(
 	int32 InTaskID,
 	int32 InTaskType,
 	int32 InStartPoint,
+	const FVector& InStartPointWorldLocation,
 	int32 InStartMapId,
 	int32 InEndPoint,
+	const FVector& InEndPointWorldLocation,
 	int32 InEndMapId,
 	int32 InTransportPackageNumber,
 	int32 InPalletType)
@@ -17,8 +19,10 @@ void UPackageTask_AGV::InitializeAGVTask(
 	TransportTask.TaskID = InTaskID;
 	TransportTask.TaskType = InTaskType;
 	TransportTask.StartPoint = InStartPoint;
+	TransportTask.StartPointWorldLocation = InStartPointWorldLocation;
 	TransportTask.StartMapId = InStartMapId;
 	TransportTask.EndPoint = InEndPoint;
+	TransportTask.EndPointWorldLocation = InEndPointWorldLocation;
 	TransportTask.EndMapId = InEndMapId;
 	TransportTask.TransportPackageNumber = InTransportPackageNumber;
 	TransportTask.PalletType = InPalletType;

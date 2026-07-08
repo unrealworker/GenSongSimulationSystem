@@ -33,6 +33,16 @@ TMap<FString, FString> APackageGeneratorBase::GetEditorActorCustomParam_Implemen
 	return EditorActorParamComponent->InitCustomParam(CustomParam);
 }
 
+FVector APackageGeneratorBase::GetStartPointWorldLocation_Implementation() const
+{
+	return GetActorLocation();
+}
+
+FVector APackageGeneratorBase::GetEndPointWorldLocation_Implementation() const
+{
+	return GetActorLocation();
+}
+
 void APackageGeneratorBase::InitializeGeneratorState(int32 InMaxPackageNumber, int32 InNowPackageNumber, int32 InPalletType)
 {
 	bIsGeneratorInitialized = true;
@@ -260,7 +270,12 @@ bool APackageGeneratorBase::AddPackageTask(UPackageTaskBase* NewTask)
 	return true;
 }
 
-UPackageTaskBase* APackageGeneratorBase::BuildPackageTask(int32 TaskID, int32 TransportPackageNumber, int32 EndPoint)
+UPackageTaskBase* APackageGeneratorBase::BuildPackageTask(
+	int32 TaskID,
+	int32 TransportPackageNumber,
+	int32 EndPoint,
+	const FVector& StartPointWorldLocation,
+	const FVector& EndPointWorldLocation)
 {
 	UPackageTaskBase* NewTask = AcquirePackageTask(PackageTaskType);
 	if (!IsValid(NewTask))
@@ -285,8 +300,10 @@ UPackageTaskBase* APackageGeneratorBase::BuildPackageTask(int32 TaskID, int32 Tr
 				TaskID,
 				TaskType,
 				FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_BindMapPoint),
+				StartPointWorldLocation,
 				FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode),
 				EndPoint,
+				EndPointWorldLocation,
 				FindPackageGeneratorCustomParam(GSS_EditorActorParamKeys::GSS_MapCode),
 				TransportPackageNumber,
 				PalletType);
