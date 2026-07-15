@@ -66,6 +66,27 @@ void ATaskGeneratorBase::Stop()
 	GetWorldTimerManager().ClearTimer(GenerateTimerHandle);
 }
 
+void ATaskGeneratorBase::Pause()
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+
+	GetWorldTimerManager().PauseTimer(GenerateTimerHandle);
+}
+
+void ATaskGeneratorBase::Resume()
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+
+	LastTaskGenerateRealTimeSeconds = GetWorld()->GetTimeSeconds();
+	GetWorldTimerManager().UnPauseTimer(GenerateTimerHandle);
+}
+
 TArray<APackageGeneratorBase*> ATaskGeneratorBase::GetPackageGenerators() const
 {
 	TArray<APackageGeneratorBase*> Result;

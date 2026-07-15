@@ -44,6 +44,10 @@ public:
 	void StartSimulation();
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActor|Simulation", meta = (ForceAsFunction))
 	void StopSimulation();
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActor|Simulation", meta = (ForceAsFunction))
+	void PauseSimulation();
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActor|Simulation", meta = (ForceAsFunction))
+	void ResumeSimulation();
 	
 	//移动时，刷新位置改变了的输送线组网
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActor|ConveyorLineNetwork")

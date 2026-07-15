@@ -37,6 +37,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
 	void Stop();
 
+	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
+	void Pause();
+
+	UFUNCTION(BlueprintCallable, Category="TaskGenerator")
+	void Resume();
+
 	UFUNCTION(BlueprintPure, Category="TaskGenerator")
 	TArray<APackageGeneratorBase*> GetPackageGenerators() const;
 
