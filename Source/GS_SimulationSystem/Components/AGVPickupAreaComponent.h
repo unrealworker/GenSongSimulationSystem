@@ -24,10 +24,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS")
 	TMap<FString,FVector> PickupAreaPointsMap;
 	
+	// 添加或更新一个取货区域点位，Code 为点位编号，WorldLocation 为点位世界坐标。
 	UFUNCTION(BlueprintCallable, Category = "GSS")
 	void AddPickupAreaPoints(const FString& Code, const FVector WorldLocation);
+
+	// 清空当前记录的所有取货区域点位。
 	UFUNCTION(BlueprintCallable, Category = "GSS")
 	void ClearPickupAreaPoints();
+
+	// 获取当前取货区域点位表，并输出该组件对应的仓储对象类型。
 	UFUNCTION(BlueprintCallable, Category = "GSS")
 	TMap<FString, FVector> GetPickupAreaPoints(ESWP_WarehouseObjectType& OutWarehouseObjectType)
 	{

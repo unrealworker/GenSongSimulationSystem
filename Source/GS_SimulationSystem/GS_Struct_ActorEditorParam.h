@@ -23,7 +23,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_ConveyorEditorParamInfo : public FGSS_Editor
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	float Length = 300.;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
-	float Width = 160.;
+	float Width = 120.;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	float Height = 87.;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
@@ -33,6 +33,29 @@ struct GS_SIMULATIONSYSTEM_API FGSS_ConveyorEditorParamInfo : public FGSS_Editor
 	FName GroupTitleName1 = "DefaultGroupName";
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	TArray<int32> CodeList;
+};
+
+//输送线-接驳位编辑参数结构
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_DockingConveyorEditorParamInfo : public FGSS_EditorParamBaseInfo
+{
+	GENERATED_BODY()
+	//Group-第一个分组
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleName = "DefaultGroupName";
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Length = 300.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Width = 120.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Height = 87.;
+	//Group-第二个分组
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleName1 = "DefaultGroupName";
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 Code;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 BindCode;
 };
 
 //堆垛机关联货架编辑参数结构
