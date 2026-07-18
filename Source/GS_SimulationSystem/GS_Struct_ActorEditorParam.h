@@ -53,9 +53,15 @@ struct GS_SIMULATIONSYSTEM_API FGSS_DockingConveyorEditorParamInfo : public FGSS
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	FName GroupTitleName1 = "DefaultGroupName";
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
-	int32 Code;
+	int32 Code = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
-	int32 BindCode;
+	int32 BindCode = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleName2 = TEXT("监控参数");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 BindColumn = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 BindLevel = 1;
 };
 
 //堆垛机关联货架编辑参数结构
