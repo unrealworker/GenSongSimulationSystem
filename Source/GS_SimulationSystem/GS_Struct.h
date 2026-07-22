@@ -127,6 +127,9 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SavedMessageList
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
 	TArray<FGSS_SavedMessage_EditorActor> EditorActorList;
+	//厂房模型的变换
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedMessageList")
+	FTransform FactoryBuildTransform = FTransform(FRotator::ZeroRotator,FVector::ZeroVector,FVector::ZeroVector);
 	
 };
 #pragma endregion
