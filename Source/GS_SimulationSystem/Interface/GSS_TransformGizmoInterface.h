@@ -22,5 +22,9 @@ public:
 	// 重写更新变换
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="GSS|GizmoTool")
 	bool GizmoOverrideUpdateTransform(FTransform InTransform);
-	virtual bool GizmoOverrideUpdateTransform_Implementation(FTransform InTransform) {return false;};
+	virtual bool GizmoOverrideUpdateTransform_Implementation(FTransform InTransform) {return false;}
+	
+	// 获取自定义缩放值（覆盖正常缩放值）
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="GSS|GizmoTool")
+	bool GetGizmoCustomScaleValue(FVector& InCustomScale,float& ScaleFactor);
 };
