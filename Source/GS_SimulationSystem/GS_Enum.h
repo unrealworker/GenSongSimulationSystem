@@ -16,3 +16,12 @@ enum class EGSS_EditorActorType : uint8
 	Package = 7 UMETA(DisplayName="货物"),
 	Other = 8 UMETA(DisplayName="其他")
 };
+
+//监控模式类型
+UENUM(BlueprintType)
+enum class EGSS_MonitorModeType : uint8
+{
+	SS_Warehouse = 0 UMETA(DisplayName="立库"),
+	Agv = 1 UMETA(DisplayName="AGV"),
+	Mixture = 2 UMETA(DisplayName="立库+AGV")
+};

@@ -1,0 +1,29 @@
+
+ 2026-07-24 16:11:20,682 Debug Request Info:
+ 2026-07-24 16:11:20,689 Debug jagvInfo: id type map code  coderelation pct cargo locationX locationY th   status   RS DR enable CM h    Bat   WarnBat MS F paths
+ 2026-07-24 16:11:20,689 Debug jagvInfo: 1  30   61  12332 0            0   False 30820     -10325    760  idle     1  0  True   2  0    100   60      0  1 
+ 2026-07-24 16:11:20,689 Debug expathInfo:   lock:
+ 2026-07-24 16:11:20,689 Debug expathInfo: unlock:
+ 2026-07-24 16:11:20,689 Debug taskInfo: id     map code  F  nmap ncode nF status         plt pry type agvid CreatTime           ts OrderNumber     paths
+ 2026-07-24 16:11:20,689 Debug collectedTagInfo: 
+ 2026-07-24 16:11:20,689 Debug recordedTagInfo: 
+ 2026-07-24 16:11:20,689 Debug Handle JAGV:
+ 2026-07-24 16:11:20,689 Debug Handle Bid Tasks:
+ 2026-07-24 16:11:20,689 Debug AGV[1]: [可执行托盘种类:1,2,3,]  
+ 2026-07-24 16:11:20,689 Debug Task Allocation Time Comsumes:2.76E-05s
+ 2026-07-24 16:11:20,689 Debug Handle Request Tasks:
+ 2026-07-24 16:11:20,689 Debug Handle Running Tasks:
+ 2026-07-24 16:11:20,689 Debug Handle Extension Tasks:
+ 2026-07-24 16:11:20,689 Debug reassignableAGVs:1 reassignableTasks:
+ 2026-07-24 16:11:20,689 Debug 绕障与被绕障车辆信息:null
+ 2026-07-24 16:11:20,689 Debug 撞车与被撞车辆信息：null
+ 2026-07-24 16:11:20,689 Debug Handle Vehicles System Info:
+ 2026-07-24 16:11:20,689 Debug AGV[1]:不存在作业任务,
+ 2026-07-24 16:11:20,689 Debug Handle Dispatch System Info:
+ 2026-07-24 16:11:20,689 Error ERROR_CODE_DS1209_NOT_IN_TABLE
+ 2026-07-24 16:11:20,689 Debug AGV[1]:Code-DS9999 Description-ERROR_CODE_DS1209_NOT_IN_TABLE
+ 2026-07-24 16:11:20,689 Debug Response Info:
+ 2026-07-24 16:11:20,699 Debug ----------3.8.74.2026051500 analyzing used time 00:00:00.0076345 Memory：128MB----------------
+ 2026-07-24 16:11:20,699 Fatal System.NullReferenceException: Object reference not set to an instance of an object.
+   at AGVAlgorithm.ServerHelper.StatAnalyzingUsedTime(Double usedTime)
+ 2026-07-24 16:11:20,715 Debug {"Carriers":[{"ID":1,"TypeID":30,"CurNode":12332,"VerifiedRoad":[{"Element":12332,"endTh":76,"startTh":76}],"RemainRoad":[{"Element":12332,"EndTime":15,"endTh":76,"startTh":76}]}]}
