@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "../GSS_EditorActorParamKeys.h"
+#include "../GS_Enum.h"
 #include "../Components/LanguageComponent.h"
 #include "Engine/DataTable.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -152,6 +153,9 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "GSS|Window")
     static bool SetWindowedFullscreenMode(float ResolutionScale = 100.0f);
+
+    UFUNCTION(BlueprintCallable, Category = "GSS|Config")
+    static bool UpdateDigitalTwinAgvConfigAddresses(const FString& WarehouseHttp, const FString& WarehouseMqtt, const FString& AGVHttp, const FString& AGVMqtt, const FString& ConfigFilePath, EGSS_MonitorModeType ProjectMode = EGSS_MonitorModeType::Mixture);
 
 	UFUNCTION(BlueprintPure, Category = "GSS|UI", DisplayName = "Is Mouse Over Hit Testable UI")
 	static bool IsMouseOverHitTestableUI();

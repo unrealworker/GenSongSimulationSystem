@@ -8,6 +8,8 @@
 #include "GameFramework/GameUserSettings.h"
 #include "JsonObjectConverter.h"
 #include "Layout/WidgetPath.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
@@ -17,6 +19,311 @@
 
 namespace
 {
+    static FString GetYamlIndent(const FString& Line)
+    {
+        int32 Index = 0;
+        while (Index < Line.Len() && FChar::IsWhitespace(Line[Index]))
+        {
+            ++Index;
+        }
+
+        return Line.Left(Index);
+    }
+
+    static FString GetYamlValue(const FString& Line)
+    {
+        FString TrimmedLine = Line;
+        TrimmedLine.TrimStartAndEndInline();
+
+        FString Left;
+        FString Right;
+        if (!TrimmedLine.Split(TEXT(":"), &Left, &Right))
+        {
+            return FString();
+        }
+
+        Right.TrimStartAndEndInline();
+        return Right;
+    }
+
+    static FString StripYamlInlineComment(const FString& Value)
+    {
+        bool bInQuote = false;
+        for (int32 Index = 0; Index < Value.Len(); ++Index)
+        {
+            const TCHAR Character = Value[Index];
+            if (Character == TEXT('"'))
+            {
+                bInQuote = !bInQuote;
+                continue;
+            }
+
+            if (Character == TEXT('#') && !bInQuote)
+            {
+                return Value.Left(Index).TrimStartAndEnd();
+            }
+        }
+
+        return Value.TrimStartAndEnd();
+    }
+
+    static FString UnquoteYamlValue(FString Value)
+    {
+        Value = StripYamlInlineComment(Value);
+        if (Value.Len() >= 2 && Value[0] == TEXT('"') && Value[Value.Len() - 1] == TEXT('"'))
+        {
+            return Value.Mid(1, Value.Len() - 2);
+        }
+
+        return Value;
+    }
+
+    static bool DoesYamlLineUseQuotedValue(const FString& Line)
+    {
+        FString Value = GetYamlValue(Line);
+        Value.TrimStartInline();
+        return Value.StartsWith(TEXT("\""));
+    }
+
+    static FString GetYamlInlineCommentSuffix(const FString& Line)
+    {
+        bool bInQuote = false;
+        for (int32 Index = 0; Index < Line.Len(); ++Index)
+        {
+            const TCHAR Character = Line[Index];
+            if (Character == TEXT('"'))
+            {
+                bInQuote = !bInQuote;
+                continue;
+            }
+
+            if (Character == TEXT('#') && !bInQuote)
+            {
+                return FString::Printf(TEXT(" %s"), *Line.Mid(Index).TrimStartAndEnd());
+            }
+        }
+
+        return FString();
+    }
+
+    static FString MakeYamlScalarLine(const FString& ExistingLine, const FString& Key, const FString& Value)
+    {
+        const FString Indent = GetYamlIndent(ExistingLine);
+        const FString CommentSuffix = GetYamlInlineCommentSuffix(ExistingLine);
+        if (Value.IsEmpty())
+        {
+            return FString::Printf(TEXT("%s%s:%s"), *Indent, *Key, *CommentSuffix);
+        }
+
+        const FString FormattedValue = DoesYamlLineUseQuotedValue(ExistingLine)
+            ? FString::Printf(TEXT("\"%s\""), *Value)
+            : Value;
+        return FString::Printf(TEXT("%s%s: %s%s"), *Indent, *Key, *FormattedValue, *CommentSuffix);
+    }
+
+    static bool IsTopLevelYamlKey(const FString& Line, const FString& Key)
+    {
+        FString TrimmedLine = Line;
+        TrimmedLine.TrimStartAndEndInline();
+        return !Line.StartsWith(TEXT(" ")) && TrimmedLine == FString::Printf(TEXT("%s:"), *Key);
+    }
+
+    static int32 FindYamlTopLevelSection(const TArray<FString>& Lines, const FString& SectionName)
+    {
+        for (int32 Index = 0; Index < Lines.Num(); ++Index)
+        {
+            if (IsTopLevelYamlKey(Lines[Index], SectionName))
+            {
+                return Index;
+            }
+        }
+
+        return INDEX_NONE;
+    }
+
+    static int32 FindYamlSectionEnd(const TArray<FString>& Lines, int32 SectionStartIndex)
+    {
+        for (int32 Index = SectionStartIndex + 1; Index < Lines.Num(); ++Index)
+        {
+            const FString TrimmedLine = Lines[Index].TrimStartAndEnd();
+            if (!TrimmedLine.IsEmpty() && !Lines[Index].StartsWith(TEXT(" ")) && !Lines[Index].StartsWith(TEXT("\t")))
+            {
+                return Index;
+            }
+        }
+
+        return Lines.Num();
+    }
+
+    static bool UpdateYamlSectionAddress(TArray<FString>& Lines, const FString& SectionName, const FString& NewAddress)
+    {
+        const int32 SectionStartIndex = FindYamlTopLevelSection(Lines, SectionName);
+        if (SectionStartIndex == INDEX_NONE)
+        {
+            return false;
+        }
+
+        const int32 SectionEndIndex = FindYamlSectionEnd(Lines, SectionStartIndex);
+        for (int32 Index = SectionStartIndex + 1; Index < SectionEndIndex; ++Index)
+        {
+            FString TrimmedLine = Lines[Index];
+            TrimmedLine.TrimStartAndEndInline();
+            if (TrimmedLine.StartsWith(TEXT("addr:")))
+            {
+                Lines[Index] = MakeYamlScalarLine(Lines[Index], TEXT("addr"), NewAddress);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static bool UpdateYamlMqttClientAddress(TArray<FString>& Lines, const FString& ClientType, const FString& NewAddress)
+    {
+        const int32 MqttStartIndex = FindYamlTopLevelSection(Lines, TEXT("mqtt"));
+        if (MqttStartIndex == INDEX_NONE)
+        {
+            return false;
+        }
+
+        const int32 MqttEndIndex = FindYamlSectionEnd(Lines, MqttStartIndex);
+        int32 ClientBlockStartIndex = INDEX_NONE;
+        int32 ClientAddrLineIndex = INDEX_NONE;
+        FString FoundClientType;
+
+        auto TryApplyClientBlock = [&]() -> bool
+        {
+            if (ClientAddrLineIndex != INDEX_NONE && FoundClientType == ClientType)
+            {
+                Lines[ClientAddrLineIndex] = MakeYamlScalarLine(Lines[ClientAddrLineIndex], TEXT("- addr"), NewAddress);
+                return true;
+            }
+
+            return false;
+        };
+
+        for (int32 Index = MqttStartIndex + 1; Index < MqttEndIndex; ++Index)
+        {
+            FString TrimmedLine = Lines[Index];
+            TrimmedLine.TrimStartAndEndInline();
+
+            if (TrimmedLine.StartsWith(TEXT("- ")) || TrimmedLine.StartsWith(TEXT("addr:")))
+            {
+                if (ClientBlockStartIndex != INDEX_NONE && TryApplyClientBlock())
+                {
+                    return true;
+                }
+
+                ClientBlockStartIndex = Index;
+                ClientAddrLineIndex = INDEX_NONE;
+                FoundClientType.Reset();
+
+                const FString InlineItem = TrimmedLine.StartsWith(TEXT("- "))
+                    ? TrimmedLine.Mid(2).TrimStartAndEnd()
+                    : TrimmedLine;
+                if (InlineItem.StartsWith(TEXT("addr:")))
+                {
+                    ClientAddrLineIndex = Index;
+                }
+                else if (InlineItem.StartsWith(TEXT("type:")))
+                {
+                    FoundClientType = UnquoteYamlValue(GetYamlValue(InlineItem));
+                }
+                continue;
+            }
+
+            if (ClientBlockStartIndex == INDEX_NONE)
+            {
+                continue;
+            }
+
+            if (TrimmedLine.StartsWith(TEXT("addr:")))
+            {
+                ClientAddrLineIndex = Index;
+            }
+            else if (TrimmedLine.StartsWith(TEXT("type:")))
+            {
+                FoundClientType = UnquoteYamlValue(GetYamlValue(TrimmedLine));
+            }
+        }
+
+        return ClientBlockStartIndex != INDEX_NONE && TryApplyClientBlock();
+    }
+
+    static bool UpdateYamlProjectType(TArray<FString>& Lines, const FString& ProjectType)
+    {
+        for (FString& Line : Lines)
+        {
+            FString TrimmedLine = Line;
+            TrimmedLine.TrimStartAndEndInline();
+            if (TrimmedLine.StartsWith(TEXT("projectType:")))
+            {
+                Line = MakeYamlScalarLine(Line, TEXT("projectType"), ProjectType);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    static FString JoinYamlLines(const TArray<FString>& Lines)
+    {
+        FString Content;
+        for (int32 Index = 0; Index < Lines.Num(); ++Index)
+        {
+            if (Index > 0)
+            {
+                Content += LINE_TERMINATOR;
+            }
+
+            Content += Lines[Index];
+        }
+
+        Content += LINE_TERMINATOR;
+        return Content;
+    }
+
+    static FString NormalizeLineEndingsForCompare(FString Content)
+    {
+        Content.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+        Content.ReplaceInline(TEXT("\r"), TEXT("\n"));
+        return Content;
+    }
+
+    static bool SaveYamlLinesToFileVerified(const TArray<FString>& Lines, const FString& FilePath)
+    {
+        const FString TargetContent = JoinYamlLines(Lines);
+        if (FFileHelper::SaveStringToFile(TargetContent, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+        {
+            return true;
+        }
+
+        FString SavedContent;
+        return FFileHelper::LoadFileToString(SavedContent, *FilePath) &&
+            NormalizeLineEndingsForCompare(SavedContent) == NormalizeLineEndingsForCompare(TargetContent);
+    }
+
+    static FString GetDigitalTwinAgvConfigTemplatePath(EGSS_MonitorModeType ProjectMode)
+    {
+        const FString TemplateDirectory = FPaths::Combine(
+            FPaths::ProjectContentDir(),
+            TEXT("ConfigTemplate"),
+            TEXT("digitalTwinAgv"),
+            TEXT("ConfigMode"));
+
+        switch (ProjectMode)
+        {
+        case EGSS_MonitorModeType::SS_Warehouse:
+            return FPaths::Combine(TemplateDirectory, TEXT("config-Warehouse.yaml"));
+        case EGSS_MonitorModeType::Agv:
+            return FPaths::Combine(TemplateDirectory, TEXT("config-AGV.yaml"));
+        case EGSS_MonitorModeType::Mixture:
+            return FPaths::Combine(TemplateDirectory, TEXT("config-Mixed.yaml"));
+        default:
+            return FString();
+        }
+    }
+
     static bool ApplyWindowSettings(EWindowMode::Type WindowMode, int32 Width, int32 Height, float ResolutionScale)
     {
         if (GEngine == nullptr)
@@ -576,6 +883,57 @@ bool UGSSS_FunctionLibrary::SetFullscreenMode(float ResolutionScale)
 bool UGSSS_FunctionLibrary::SetWindowedFullscreenMode(float ResolutionScale)
 {
     return ApplyWindowSettings(EWindowMode::WindowedFullscreen, 0, 0, ResolutionScale);
+}
+
+bool UGSSS_FunctionLibrary::UpdateDigitalTwinAgvConfigAddresses(const FString& WarehouseHttp, const FString& WarehouseMqtt, const FString& AGVHttp, const FString& AGVMqtt, const FString& ConfigFilePath, EGSS_MonitorModeType ProjectMode)
+{
+    if (ConfigFilePath.IsEmpty())
+    {
+        return false;
+    }
+
+    const FString TemplateFilePath = GetDigitalTwinAgvConfigTemplatePath(ProjectMode);
+    if (TemplateFilePath.IsEmpty())
+    {
+        return false;
+    }
+
+    TArray<FString> ConfigLines;
+    if (!FFileHelper::LoadFileToStringArray(ConfigLines, *TemplateFilePath))
+    {
+        return false;
+    }
+
+    bool bUpdated = false;
+    switch (ProjectMode)
+    {
+    case EGSS_MonitorModeType::SS_Warehouse:
+        bUpdated = UpdateYamlSectionAddress(ConfigLines, TEXT("dataCenter"), WarehouseHttp) &&
+            UpdateYamlMqttClientAddress(ConfigLines, TEXT("warehouse"), WarehouseMqtt) &&
+            UpdateYamlProjectType(ConfigLines, TEXT("warehouse"));
+        break;
+    case EGSS_MonitorModeType::Agv:
+        bUpdated = UpdateYamlSectionAddress(ConfigLines, TEXT("dispatchServer"), AGVHttp) &&
+            UpdateYamlMqttClientAddress(ConfigLines, TEXT("agv"), AGVMqtt) &&
+            UpdateYamlProjectType(ConfigLines, TEXT("agv"));
+        break;
+    case EGSS_MonitorModeType::Mixture:
+        bUpdated = UpdateYamlSectionAddress(ConfigLines, TEXT("dataCenter"), WarehouseHttp) &&
+            UpdateYamlSectionAddress(ConfigLines, TEXT("dispatchServer"), AGVHttp) &&
+            UpdateYamlMqttClientAddress(ConfigLines, TEXT("warehouse"), WarehouseMqtt) &&
+            UpdateYamlMqttClientAddress(ConfigLines, TEXT("agv"), AGVMqtt) &&
+            UpdateYamlProjectType(ConfigLines, TEXT("mixed"));
+        break;
+    default:
+        return false;
+    }
+
+    if (!bUpdated)
+    {
+        return false;
+    }
+
+    return SaveYamlLinesToFileVerified(ConfigLines, ConfigFilePath);
 }
 
 bool UGSSS_FunctionLibrary::IsMouseOverHitTestableUI()
