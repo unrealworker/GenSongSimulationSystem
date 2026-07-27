@@ -1,0 +1,13 @@
+mqtt:
+    clients:
+        - addr: mqtt://10.100.201.21:1883
+          type: agv
+dispatchServer:
+    addr: http://10.100.201.21:8106
+projectType: agv
+navItems:
+    - id: scene
+      label: 场景
+      children:
+        - id: overview
+          label: 全览

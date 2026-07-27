@@ -1,0 +1,17 @@
+mqtt:
+    clients:
+        - addr: mqtt://10.100.201.22:1883
+          type: warehouse
+        - addr: mqtt://10.100.202.120:1883
+          type: agv
+dataCenter:
+    addr: http://10.100.201.22:19001
+dispatchServer:
+    addr: http://10.100.201.21:8100
+projectType: mixed
+navItems:
+    - id: scene
+      label: 场景
+      children:
+        - id: overview
+          label: 全览

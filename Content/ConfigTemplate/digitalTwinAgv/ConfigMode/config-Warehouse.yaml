@@ -1,0 +1,7 @@
+dataCenter:
+  addr: "http://192.168.6.214:19001" # 数据中心服务器地址，立库项目必须得配
+mqtt:
+  clients:
+  - addr: "mqtt://192.168.6.212:1883"  # 立库
+    type: "warehouse"
+projectType: "warehouse"
