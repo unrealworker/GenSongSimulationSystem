@@ -3,7 +3,7 @@ mqtt:
         - addr: mqtt://10.100.201.21:1883
           type: agv
 dispatchServer:
-    addr: http://10.100.201.21:8106
+    addr: http://10.100.201.21:19001
 projectType: agv
 navItems:
     - id: scene
