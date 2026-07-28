@@ -6,6 +6,7 @@
 #include "IWebSocket.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "WebSocketHandler.generated.h"
 
 UENUM(BlueprintType)
@@ -88,7 +89,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HttpHelper|WebSocket")
 	bool SendBytes(const TArray<uint8>& Data, bool IsBinary = false);
 
+	virtual void BeginDestroy() override;
+
 private:
+	bool OpenInternal(const FWebSocketOptions& InOptions, bool bResetExistingSocket);
+	void ClearReconnectTimer();
+
 	void OnWebSocketConnected();
 	void OnWebSocketConnectionError(const FString& Error);
 	void OnWebSocketClosed(int32 StatusCode, const FString& Reason, bool bWasClean);
@@ -108,4 +114,6 @@ private:
 	FTimerHandle ReconnectHandle;
 
 	int32 ReconnectAmount = 0;
+
+	bool bIsConnected = false;
 };

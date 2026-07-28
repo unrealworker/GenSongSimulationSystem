@@ -18,19 +18,25 @@ UWebSocketHandler* UWebSocketHandler::CreateWebSocket(const UObject* WorldContex
 
 bool UWebSocketHandler::IsConnected() const
 {
-	if (Socket != nullptr)
-	{
-		return Socket->IsConnected();
-	}
-	return false;
+	return bIsConnected;
 }
 
 bool UWebSocketHandler::Open(const FWebSocketOptions& WebSocketOptions)
 {
-	if (!(Socket == nullptr || !Socket->IsConnected()))
+	return OpenInternal(WebSocketOptions, false);
+}
+
+bool UWebSocketHandler::OpenInternal(const FWebSocketOptions& WebSocketOptions, bool bResetExistingSocket)
+{
+	if (bIsConnected)
 	{
 		UE_LOG(LogWebSocketHandler, Warning, TEXT("WS: Socket connection is already open with a peer"));
 		return false;
+	}
+
+	if (bResetExistingSocket || Socket.IsValid())
+	{
+		Socket.Reset();
 	}
 
 	Options = WebSocketOptions;
@@ -74,10 +80,18 @@ bool UWebSocketHandler::Open(const FWebSocketOptions& WebSocketOptions)
 
 bool UWebSocketHandler::Close(int32 Code, const FString& Reason)
 {
-	if (Socket != nullptr && Socket->IsConnected())
+	ClearReconnectTimer();
+	const bool bWasConnected = bIsConnected;
+	bIsConnected = false;
+
+	if (Socket != nullptr)
 	{
-		Socket->Close(Code, Reason);
+		if (bWasConnected)
+		{
+			Socket->Close(Code, Reason);
+		}
 		Buffer.Empty();
+		Socket.Reset();
 
 		if (UHttpHelperSubsystem* Subsystem = UHttpHelperSubsystem::Get())
 		{
@@ -91,7 +105,7 @@ bool UWebSocketHandler::Close(int32 Code, const FString& Reason)
 
 bool UWebSocketHandler::SendText(const FString& Data)
 {
-	if (Socket != nullptr && Socket->IsConnected())
+	if (Socket != nullptr && bIsConnected)
 	{
 		Socket->Send(Data);
 		return true;
@@ -101,7 +115,7 @@ bool UWebSocketHandler::SendText(const FString& Data)
 
 bool UWebSocketHandler::SendBytes(const TArray<uint8>& Data, bool IsBinary)
 {
-	if (Socket != nullptr && Socket->IsConnected())
+	if (Socket != nullptr && bIsConnected)
 	{
 		Socket->Send(Data.GetData(), sizeof(uint8) * Data.Num(), IsBinary);
 		return true;
@@ -113,10 +127,8 @@ void UWebSocketHandler::OnWebSocketConnected()
 {
 	Buffer.Empty();
 	ReconnectAmount = 0;
-	if (ReconnectHandle.IsValid())
-	{
-		ReconnectHandle.Invalidate();
-	}
+	bIsConnected = true;
+	ClearReconnectTimer();
 	if (OnConnected.IsBound())
 	{
 		OnConnected.Broadcast();
@@ -126,6 +138,7 @@ void UWebSocketHandler::OnWebSocketConnected()
 void UWebSocketHandler::OnWebSocketConnectionError(const FString& Error)
 {
 	Buffer.Empty();
+	bIsConnected = false;
 
 	if (OnConnectionError.IsBound())
 	{
@@ -136,18 +149,27 @@ void UWebSocketHandler::OnWebSocketConnectionError(const FString& Error)
 	{
 		if (WorldContextObject != nullptr)
 		{
-			WorldContextObject->GetTimerManager().SetTimer(ReconnectHandle, [this]()
-			{
-				ReconnectAmount++;
+			ClearReconnectTimer();
 
-				if (OnConnectionRetry.IsBound())
+			TWeakObjectPtr<UWebSocketHandler> WeakThis(this);
+			WorldContextObject->GetTimerManager().SetTimer(ReconnectHandle, [WeakThis]()
+			{
+				UWebSocketHandler* Handler = WeakThis.Get();
+				if (!IsValid(Handler))
 				{
-					OnConnectionRetry.Broadcast(ReconnectAmount);
+					return;
 				}
 
-				Open(Options);
+				Handler->ReconnectAmount++;
 
-				UE_LOG(LogWebSocketHandler, Warning, TEXT("WS: Retrying to connect %i"), ReconnectAmount);
+				if (Handler->OnConnectionRetry.IsBound())
+				{
+					Handler->OnConnectionRetry.Broadcast(Handler->ReconnectAmount);
+				}
+
+				Handler->OpenInternal(Handler->Options, true);
+
+				UE_LOG(LogWebSocketHandler, Warning, TEXT("WS: Retrying to connect %i"), Handler->ReconnectAmount);
 			}
 			, Options.ReconnectTimeout, false, (-1.0f));
 		}
@@ -160,6 +182,9 @@ void UWebSocketHandler::OnWebSocketConnectionError(const FString& Error)
 
 void UWebSocketHandler::OnWebSocketClosed(int32 StatusCode, const FString& Reason, bool bWasClean)
 {
+	bIsConnected = false;
+	ClearReconnectTimer();
+
 	if (OnClosed.IsBound())
 	{
 		OnClosed.Broadcast(StatusCode, Reason, bWasClean);
@@ -196,4 +221,27 @@ void UWebSocketHandler::OnWebSocketMessageSent(const FString& MessageString)
 	{
 		OnMessageSent.Broadcast(MessageString);
 	}
+}
+
+void UWebSocketHandler::BeginDestroy()
+{
+	ClearReconnectTimer();
+	Socket.Reset();
+
+	if (UHttpHelperSubsystem* Subsystem = UHttpHelperSubsystem::Get())
+	{
+		Subsystem->UnregisterWebsocketClients(this);
+	}
+
+	Super::BeginDestroy();
+}
+
+void UWebSocketHandler::ClearReconnectTimer()
+{
+	if (WorldContextObject != nullptr && ReconnectHandle.IsValid())
+	{
+		WorldContextObject->GetTimerManager().ClearTimer(ReconnectHandle);
+	}
+
+	ReconnectHandle.Invalidate();
 }
