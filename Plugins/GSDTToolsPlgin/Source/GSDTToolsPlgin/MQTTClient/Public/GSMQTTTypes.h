@@ -82,3 +82,22 @@ struct FGSMQTTSubscription
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "GSDT Tools|MQTT")
 	EGSMQTTQoS QoS = EGSMQTTQoS::AtMostOnce;
 };
+
+/** MQTT 连通性检测结果 */
+USTRUCT(BlueprintType)
+struct FGSMQTTConnectionTestResult
+{
+	GENERATED_BODY()
+
+	/** 连接是否成功 */
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|MQTT")
+	bool bSuccess = false;
+
+	/** 失败时的错误描述（成功时为空） */
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|MQTT")
+	FString ErrorMessage;
+
+	/** 连接耗时（毫秒），从开始 TCP 连接到收到 CONNACK 的时间 */
+	UPROPERTY(BlueprintReadOnly, Category = "GSDT Tools|MQTT")
+	int32 LatencyMs = 0;
+};

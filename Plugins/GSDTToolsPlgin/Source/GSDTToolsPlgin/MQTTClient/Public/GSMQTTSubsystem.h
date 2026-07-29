@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GSMQTTTypes.h"
 #include "Containers/Ticker.h"
+#include "Kismet/BlueprintAsyncActionBase.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GSMQTTSubsystem.generated.h"
 
@@ -78,4 +79,52 @@ private:
 	FTSTicker::FDelegateHandle TickerHandle;
 	EGSMQTTConnectionState ConnectionState = EGSMQTTConnectionState::Disconnected;
 	bool bManualDisconnect = false;
+};
+
+// ============================================================================
+// MQTT 连通性检测 —— 异步蓝图节点（一个节点，exec 进 / OnSuccess+OnFailed 出）
+// ============================================================================
+struct FGSMQTTTestSharedState;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTestMQTTConnectionSuccessPin, const FGSMQTTConnectionTestResult&, Result);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTestMQTTConnectionFailedPin, const FGSMQTTConnectionTestResult&, Result);
+
+UCLASS(meta = (HideThen = true))
+class GSDTTOOLSPLGIN_API UGSMQTTTestConnectionAsyncAction : public UBlueprintAsyncActionBase
+{
+	GENERATED_BODY()
+
+public:
+	/** 测试完成（连接成功） */
+	UPROPERTY(BlueprintAssignable)
+	FOnTestMQTTConnectionSuccessPin OnSuccess;
+
+	/** 测试完成（连接失败） */
+	UPROPERTY(BlueprintAssignable)
+	FOnTestMQTTConnectionFailedPin OnFailed;
+
+	/** 测试 MQTT Broker 连通性 — 异步蓝图节点 */
+	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", WorldContext = "WorldContextObject"))
+	static UGSMQTTTestConnectionAsyncAction* TestMQTTConnection(
+		UObject* WorldContextObject,
+		const FString& Host,
+		int32 Port,
+		const FString& Username,
+		const FString& Password,
+		float TimeoutSeconds = 5.0f);
+
+	virtual void Activate() override;
+
+private:
+	FGSMQTTTestSharedState* TestState = nullptr;
+	FRunnableThread* TestThread = nullptr;
+	FTSTicker::FDelegateHandle TickerHandle;
+
+	FString Host;
+	int32 Port = 0;
+	FString Username;
+	FString Password;
+	float TimeoutSeconds = 5.0f;
+
+	bool PollTest(float DeltaTime);
 };
