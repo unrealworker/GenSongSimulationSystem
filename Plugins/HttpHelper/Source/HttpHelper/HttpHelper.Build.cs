@@ -13,6 +13,8 @@ public class HttpHelper : ModuleRules
 			{
 				"Core",
 				"HTTP",
+				"Networking",
+				"Sockets",
 				"WebSockets"
 			}
 		);
