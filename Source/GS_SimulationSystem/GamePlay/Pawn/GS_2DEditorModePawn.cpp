@@ -233,6 +233,59 @@ bool AGS_2DEditorModePawn::AreSceneShadowsEnabled() const
 		ShowFlags.RayTracedDistanceFieldShadows;
 }
 
+bool AGS_2DEditorModePawn::GetMouseRay(FVector& OutRayOrigin, FVector& OutRayDirection) const
+{
+	OutRayOrigin = FVector::ZeroVector;
+	OutRayDirection = FVector::DownVector;
+
+	if (!Camera)
+	{
+		return false;
+	}
+
+	APlayerController* PlayerController = nullptr;
+	if (!TryGetPlayerController(PlayerController))
+	{
+		return false;
+	}
+
+	float MouseX = 0.0f;
+	float MouseY = 0.0f;
+	if (!PlayerController->GetMousePosition(MouseX, MouseY))
+	{
+		return false;
+	}
+
+	FVector2D ViewportSize = FVector2D::ZeroVector;
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->GetViewportSize(ViewportSize);
+	}
+
+	if (ViewportSize.X <= KINDA_SMALL_NUMBER || ViewportSize.Y <= KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const float AspectRatio = ViewportSize.X / ViewportSize.Y;
+	if (AspectRatio <= KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const float OrthoWidth = FMath::Max(Camera->OrthoWidth, KINDA_SMALL_NUMBER);
+	const float OrthoHeight = OrthoWidth / AspectRatio;
+	const FVector2D ViewportCenter = ViewportSize * 0.5f;
+	const FVector2D MouseOffset(MouseX - ViewportCenter.X, ViewportCenter.Y - MouseY);
+
+	// Camera->GetUpVector() is the world direction shown at the top of the screen.
+	OutRayOrigin = Camera->GetComponentLocation()
+		+ Camera->GetRightVector() * (MouseOffset.X / ViewportSize.X * OrthoWidth)
+		+ Camera->GetUpVector() * (MouseOffset.Y / ViewportSize.Y * OrthoHeight);
+	OutRayDirection = FVector::DownVector;
+	return true;
+}
+
 FVector AGS_2DEditorModePawn::ClampFlyToLocation(const FVector& InLocation) const
 {
 	return ClampLocationToMovementRange(InLocation);

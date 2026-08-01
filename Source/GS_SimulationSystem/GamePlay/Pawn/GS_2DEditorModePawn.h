@@ -124,6 +124,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "GS|2D Editor Pawn|Rendering")
 	bool AreSceneShadowsEnabled() const;
 
+	/** 获取当前鼠标位置对应的正交顶视射线。射线起点位于相机平面，方向为世界坐标 -Z。 */
+	UFUNCTION(BlueprintCallable, Category = "GS|2D Editor Pawn|Camera")
+	bool GetMouseRay(FVector& OutRayOrigin, FVector& OutRayDirection) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GS|2D Editor Pawn|Camera")
 	FGS_2DEditorModePawnConfig Editor2DConfig;
 
