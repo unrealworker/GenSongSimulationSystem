@@ -152,3 +152,43 @@ struct GS_SIMULATIONSYSTEM_API FGSS_PG_AGVPickupArea_ParamInfo : public FGSS_Edi
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	FString BindCode_ReadOnly = "";
 };
+
+//物料生成器参数结构
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_PackageGenerator_ParamInfo : public FGSS_EditorParamBaseInfo
+{
+	GENERATED_BODY()
+	
+	//Group-第一个分组
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleName = "DefaultGroupName";
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 PackageNumber = 60;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Length = 300.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Width = 120.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Height = 87.;
+};
+
+//提升机参数结构
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_Elevator_ParamInfo : public FGSS_EditorParamBaseInfo
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float StartHeight = 320;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float ContentHeight = 300;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float EndHeight = 300;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 ContentNumber = 3;
+	//宽度
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Width = 240.;
+	//纵深
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Depth = 240.;
+};
