@@ -37,6 +37,8 @@ public:
 	virtual void InitializeTask(int32 InTaskID, EGSS_PackageTaskType InPackageTaskType);
 	virtual void ResetTask();
 	virtual bool MatchesTransportRequest(int32 InTransportPackageNumber, int32 InPalletType) const;
+	void SetPreserveTaskData(bool bInPreserveTaskData);
+	bool ShouldPreserveTaskData() const;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="PackageTask")
 	int32 TaskID = 0;
@@ -46,4 +48,8 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="PackageTask")
 	bool bInUse = false;
+
+private:
+	// Tasks retained by ATaskGeneratorBase history must never enter a reusable pool.
+	bool bPreserveTaskData = false;
 };

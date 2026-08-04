@@ -396,7 +396,9 @@ void ATaskGeneratorBase::HandleGenerateTimerTick()
 		{
 			continue;
 		}
-		
+
+		// AllTaskPool exposes this task by ID as historical task data, so it must not be reused.
+		NewTask->SetPreserveTaskData(true);
 		WaitingTaskPool.Add(NewTask->GetTaskID(), NewTask);
 		AllTaskPool.Add(NewTask->GetTaskID(), NewTask);
 		WaitingTaskPackageGenerators.Add(NewTask->GetTaskID(), PackageGenerator);

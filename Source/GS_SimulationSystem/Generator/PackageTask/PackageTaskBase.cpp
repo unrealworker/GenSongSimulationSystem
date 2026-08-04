@@ -47,3 +47,13 @@ bool UPackageTaskBase::MatchesTransportRequest(int32 InTransportPackageNumber, i
 		GetTransportPackageNumber() == InTransportPackageNumber &&
 		GetPalletType() == InPalletType;
 }
+
+void UPackageTaskBase::SetPreserveTaskData(bool bInPreserveTaskData)
+{
+	bPreserveTaskData = bInPreserveTaskData;
+}
+
+bool UPackageTaskBase::ShouldPreserveTaskData() const
+{
+	return bPreserveTaskData;
+}

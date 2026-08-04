@@ -318,7 +318,7 @@ UPackageTaskBase* APackageGeneratorBase::BuildPackageTask(
 
 void APackageGeneratorBase::RecyclePackageTask(UPackageTaskBase* Task)
 {
-	if (!IsValid(Task))
+	if (!IsValid(Task) || Task->ShouldPreserveTaskData())
 	{
 		return;
 	}
