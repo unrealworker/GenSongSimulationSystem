@@ -624,7 +624,7 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 	FAGVMapCoordinateSystem CoordinateSystem;
 	CoordinateSystem.Origin = GetActorLocation();
 	CoordinateSystem.XAxis = Arrow ? Arrow->GetForwardVector() : GetActorForwardVector();
-	CoordinateSystem.YAxis = (Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector()) * -1.0f;
+	CoordinateSystem.YAxis = Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector();
 	CoordinateSystem.ZAxis = FVector::UpVector;
 
 	TSharedPtr<FAGVMapBuiltMapTransforms> BuiltTransforms;
@@ -850,11 +850,6 @@ UHierarchicalInstancedStaticMeshComponent* AGVMapActorBase::GetOrCreateRouteComp
 	RouteComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	RouteComponent->SetCanEverAffectNavigation(false);
 	RouteComponent->SetCastShadow(false);
-
-	if (!GenerateConfig.Mat_RouteHighlight)
-	{
-		GenerateConfig.Mat_RouteHighlight = LoadObject<UMaterialInterface>(nullptr, TEXT("/GSDTToolsPlgin/Material/Mat_RoutRoad.Mat_RoutRoad"));
-	}
 	RouteComponent->SetMaterial(0, GenerateConfig.Mat_RouteHighlight);
 
 	RouteComponent->SetupAttachment(DefaultSceneRoot);
@@ -1283,7 +1278,7 @@ FAGVMapCoordinateSystem AGVMapActorBase::BuildCurrentCoordinateSystem() const
 	FAGVMapCoordinateSystem CurrentCoordinateSystem = GeneratedCoordinateSystem;
 	CurrentCoordinateSystem.Origin = GetActorLocation();
 	CurrentCoordinateSystem.XAxis = Arrow ? Arrow->GetForwardVector() : GetActorForwardVector();
-	CurrentCoordinateSystem.YAxis = (Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector()) * -1.0f;
+	CurrentCoordinateSystem.YAxis = Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector();
 	CurrentCoordinateSystem.ZAxis = FVector::UpVector;
 	return CurrentCoordinateSystem;
 }
@@ -1467,7 +1462,7 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 	FAGVMapCoordinateSystem CoordinateSystem;
 	CoordinateSystem.Origin = GetActorLocation();
 	CoordinateSystem.XAxis = Arrow ? Arrow->GetForwardVector() : GetActorForwardVector();
-	CoordinateSystem.YAxis = (Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector()) * -1.0f;
+	CoordinateSystem.YAxis = Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector();
 	CoordinateSystem.ZAxis = FVector::UpVector;
 
 	if (!ResolveSelectedMapCenterOrigin(LoadedMapData, GeneratedMapCodes, CoordinateSystem))

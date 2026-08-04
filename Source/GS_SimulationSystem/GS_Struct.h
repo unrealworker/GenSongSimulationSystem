@@ -91,8 +91,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_SavedAGVMapConfigInfo
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedAGVMap")
 	FVector WorldLocation = FVector::ZeroVector;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SavedAGVMap")
-	FRotator WorldRotator = FRotator::ZeroRotator;
+	
 };
 
 //AGV地图存储数据列表
