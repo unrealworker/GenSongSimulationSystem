@@ -24,6 +24,11 @@ class GS_SIMULATIONSYSTEM_API IEditorActorCustomParamInterface : public IGSSGame
 	GENERATED_BODY()
 
 public:
+	
+	// 当编辑对象从控制器生产时调用,IsFormGameSaved是否从存档生成
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActor")
+	void EditorActorSpawnFormEAController(FTransform SpawnTransform,bool IsFormGameSaved);
+	
 	// 获取当前 Actor 需要暴露给编辑器的自定义参数键值表。
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "EditorActor|CustomParam")
 	TMap<FString, FString> GetEditorActorCustomParam();
