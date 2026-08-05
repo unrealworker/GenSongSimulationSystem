@@ -27,4 +27,7 @@ public:
 	// 获取自定义缩放值（覆盖正常缩放值）
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="GSS|GizmoTool")
 	bool GetGizmoCustomScaleValue(FVector& InCustomScale,float& ScaleFactor);
+	// 完成一次拖拽变换
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="GSS|GizmoTool")
+	bool GizmoUpdateTransformFinished(FTransform InTransform, ETransformCurveChannel TransformMode);
 };
