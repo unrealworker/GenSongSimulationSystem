@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
+#include "RGV/RGVTrackPathComponent.h"
 #include "GS_Struct_ActorEditorParam.generated.h"
 
 //结构基类
@@ -62,6 +63,30 @@ struct GS_SIMULATIONSYSTEM_API FGSS_DockingConveyorEditorParamInfo : public FGSS
 	int32 BindColumn = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	int32 BindLevel = 1;
+};
+
+//RGV编辑参数结构
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_RGVEditorParamInfo : public FGSS_EditorParamBaseInfo
+{
+	GENERATED_BODY()
+
+	FGSS_RGVEditorParamInfo()
+	{
+		PropertyNameMap.Add(TEXT("TrackType"), TEXT("轨道类型"));
+		PropertyNameMap.Add(TEXT("Length"), TEXT("长度"));
+		PropertyNameMap.Add(TEXT("Width"), TEXT("宽度"));
+	}
+
+	//Group-第一个分组
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleName = TEXT("RGV参数");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	ERGVTrackType TrackType = ERGVTrackType::Straight;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Length = 1000.;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float Width = 500.;
 };
 
 //堆垛机关联货架编辑参数结构

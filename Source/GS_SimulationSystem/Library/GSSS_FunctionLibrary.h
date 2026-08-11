@@ -55,8 +55,11 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyValueItem
 	UPROPERTY(BlueprintReadOnly, Category = "GSS|StructProperty")
 	FString StructTypeName;
 
-	UPROPERTY(BlueprintReadOnly, Category = "GSS|StructProperty")
+	UPROPERTY(BlueprintReadWrite, Category = "GSS|StructProperty")
 	TArray<FString> EnumOptions;
+
+	UPROPERTY(BlueprintReadWrite, Category = "GSS|StructProperty")
+	TArray<FString> EnumDisplayOptions;
 };
 
 USTRUCT(BlueprintType)
@@ -97,8 +100,11 @@ struct GS_SIMULATIONSYSTEM_API FGSS_StructPropertyInfo
 	UPROPERTY(BlueprintReadOnly, Category = "GSS|StructProperty")
 	FString StructTypeName;
 
-	UPROPERTY(BlueprintReadOnly, Category = "GSS|StructProperty")
+	UPROPERTY(BlueprintReadWrite, Category = "GSS|StructProperty")
 	TArray<FString> EnumOptions;
+
+	UPROPERTY(BlueprintReadWrite, Category = "GSS|StructProperty")
+	TArray<FString> EnumDisplayOptions;
 
 	UPROPERTY(BlueprintReadWrite, Category = "GSS|StructProperty")
 	TArray<FGSS_StructPropertyValueItem> ArrayValueItems;

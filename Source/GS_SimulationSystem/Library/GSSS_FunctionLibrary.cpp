@@ -378,10 +378,46 @@ namespace
         return nullptr;
     }
 
-    static EGSS_StructPropertyValueType GetStructPropertyValueType(const FProperty* Property, FString& OutStructTypeName, TArray<FString>& OutEnumOptions)
+    static void FillEnumOptions(const UEnum* Enum, TArray<FString>& OutEnumOptions, TArray<FString>& OutEnumDisplayOptions)
+    {
+        OutEnumOptions.Reset();
+        OutEnumDisplayOptions.Reset();
+
+        if (Enum == nullptr)
+        {
+            return;
+        }
+
+        for (int32 Index = 0; Index < Enum->NumEnums(); ++Index)
+        {
+#if WITH_EDITOR
+            if (Enum->HasMetaData(TEXT("Hidden"), Index))
+            {
+                continue;
+            }
+#endif
+
+            const FString EnumName = Enum->GetNameStringByIndex(Index);
+            if (EnumName.EndsWith(TEXT("_MAX")))
+            {
+                continue;
+            }
+
+            OutEnumOptions.Add(EnumName);
+            const FString DisplayName = Enum->GetDisplayNameTextByIndex(Index).ToString();
+            OutEnumDisplayOptions.Add(DisplayName.IsEmpty() ? EnumName : DisplayName);
+        }
+    }
+
+    static EGSS_StructPropertyValueType GetStructPropertyValueType(
+        const FProperty* Property,
+        FString& OutStructTypeName,
+        TArray<FString>& OutEnumOptions,
+        TArray<FString>& OutEnumDisplayOptions)
     {
         OutStructTypeName.Reset();
         OutEnumOptions.Reset();
+        OutEnumDisplayOptions.Reset();
 
         if (Property == nullptr)
         {
@@ -405,13 +441,7 @@ namespace
 
         if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
         {
-            if (const UEnum* Enum = EnumProperty->GetEnum())
-            {
-                for (int32 Index = 0; Index < Enum->NumEnums() - 1; ++Index)
-                {
-                    OutEnumOptions.Add(Enum->GetNameStringByIndex(Index));
-                }
-            }
+            FillEnumOptions(EnumProperty->GetEnum(), OutEnumOptions, OutEnumDisplayOptions);
             return EGSS_StructPropertyValueType::Enum;
         }
 
@@ -419,10 +449,7 @@ namespace
         {
             if (const UEnum* Enum = ByteProperty->Enum)
             {
-                for (int32 Index = 0; Index < Enum->NumEnums() - 1; ++Index)
-                {
-                    OutEnumOptions.Add(Enum->GetNameStringByIndex(Index));
-                }
+                FillEnumOptions(Enum, OutEnumOptions, OutEnumDisplayOptions);
                 return EGSS_StructPropertyValueType::Enum;
             }
         }
@@ -519,7 +546,11 @@ namespace
         }
 
         OutItem.TypeName = Property->GetCPPType();
-        OutItem.ValueType = GetStructPropertyValueType(Property, OutItem.StructTypeName, OutItem.EnumOptions);
+        OutItem.ValueType = GetStructPropertyValueType(
+            Property,
+            OutItem.StructTypeName,
+            OutItem.EnumOptions,
+            OutItem.EnumDisplayOptions);
 
         if (ValuePtr)
         {
@@ -1153,7 +1184,11 @@ bool UGSSS_FunctionLibrary::GetStructPropertyInfosInternal(const UScriptStruct* 
         const FString* MappedDisplayName = PropertyNameMap.Find(PropertyInfo.PropertyName);
         PropertyInfo.DisplayName = FText::FromString(MappedDisplayName && !MappedDisplayName->IsEmpty() ? *MappedDisplayName : PropertyInfo.PropertyName);
         PropertyInfo.TypeName = Property->GetCPPType();
-        PropertyInfo.ValueType = GetStructPropertyValueType(Property, PropertyInfo.StructTypeName, PropertyInfo.EnumOptions);
+        PropertyInfo.ValueType = GetStructPropertyValueType(
+            Property,
+            PropertyInfo.StructTypeName,
+            PropertyInfo.EnumOptions,
+            PropertyInfo.EnumDisplayOptions);
 
         const void* ValuePtr = Property->ContainerPtrToValuePtr<void>(StructValue);
         if (ValuePtr)
