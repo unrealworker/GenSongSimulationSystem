@@ -8,6 +8,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "JsonObjectConverter.h"
 #include "Layout/WidgetPath.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -19,6 +20,25 @@
 
 namespace
 {
+    static FString GetRuntimeEnumDisplayName(
+        const FConfigFile* EnumDisplayNameConfig,
+        const UEnum* Enum,
+        const FString& EnumValueName)
+    {
+        if (EnumDisplayNameConfig == nullptr || Enum == nullptr)
+        {
+            return FString();
+        }
+
+        const FString SectionName = FString::Printf(
+            TEXT("GS.EnumDisplayNames.%s"),
+            *Enum->GetPathName());
+        FString DisplayName;
+        return EnumDisplayNameConfig->GetString(*SectionName, *EnumValueName, DisplayName)
+            ? DisplayName
+            : FString();
+    }
+
     static FString GetYamlIndent(const FString& Line)
     {
         int32 Index = 0;
@@ -388,6 +408,13 @@ namespace
             return;
         }
 
+        FConfigFile EnumDisplayNameConfig;
+        const FString ConfigPath = FPaths::ProjectContentDir() / TEXT("ConfigTemplate/EnumDisplayNames.ini");
+        EnumDisplayNameConfig.Read(ConfigPath);
+        const FConfigFile* RuntimeEnumDisplayNameConfig = EnumDisplayNameConfig.Num() > 0
+            ? &EnumDisplayNameConfig
+            : nullptr;
+
         for (int32 Index = 0; Index < Enum->NumEnums(); ++Index)
         {
 #if WITH_EDITOR
@@ -397,14 +424,22 @@ namespace
             }
 #endif
 
-            const FString EnumName = Enum->GetNameStringByIndex(Index);
+            const FString EnumName = Enum->GetAuthoredNameStringByIndex(Index);
             if (EnumName.EndsWith(TEXT("_MAX")))
             {
                 continue;
             }
 
             OutEnumOptions.Add(EnumName);
-            const FString DisplayName = Enum->GetDisplayNameTextByIndex(Index).ToString();
+            FString DisplayName = GetRuntimeEnumDisplayName(RuntimeEnumDisplayNameConfig, Enum, EnumName);
+            if (!DisplayName.IsEmpty())
+            {
+                DisplayName = UGSSS_FunctionLibrary::Translate(DisplayName);
+            }
+            else
+            {
+                DisplayName = Enum->GetDisplayNameTextByIndex(Index).ToString();
+            }
             OutEnumDisplayOptions.Add(DisplayName.IsEmpty() ? EnumName : DisplayName);
         }
     }
