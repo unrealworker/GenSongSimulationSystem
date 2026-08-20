@@ -16,7 +16,7 @@ namespace
 	constexpr float RuntimeRotationSpeedScale = 0.8f;
 	constexpr float RuntimeZoomInterpSpeed = 10.0f;
 
-	FVector2D ClosestPointOnSegment2D(const FVector2D& Point, const FVector2D& SegmentStart, const FVector2D& SegmentEnd)
+	FVector2D RuntimeClosestPointOnSegment2D(const FVector2D& Point, const FVector2D& SegmentStart, const FVector2D& SegmentEnd)
 	{
 		const FVector2D Segment = SegmentEnd - SegmentStart;
 		const float SegmentLengthSquared = Segment.SizeSquared();
@@ -29,7 +29,7 @@ namespace
 		return SegmentStart + Segment * Alpha;
 	}
 
-	bool IsPointInsideConvexPolygon2D(const FVector2D& Point, const TArray<FVector2D>& Polygon)
+	bool RuntimeIsPointInsideConvexPolygon2D(const FVector2D& Point, const TArray<FVector2D>& Polygon)
 	{
 		if (Polygon.Num() < 3)
 		{
@@ -611,7 +611,7 @@ FVector AGS_RuntimeModePawn::ClampLocationToMovementRange(const FVector& InLocat
 	});
 
 	const FVector2D Location2D(InLocation.X, InLocation.Y);
-	if (IsPointInsideConvexPolygon2D(Location2D, PolygonPoints))
+	if (RuntimeIsPointInsideConvexPolygon2D(Location2D, PolygonPoints))
 	{
 		return InLocation;
 	}
@@ -620,7 +620,7 @@ FVector AGS_RuntimeModePawn::ClampLocationToMovementRange(const FVector& InLocat
 	float ClosestDistanceSquared = TNumericLimits<float>::Max();
 	for (int32 Index = 0; Index < PolygonPoints.Num(); ++Index)
 	{
-		const FVector2D Candidate = ClosestPointOnSegment2D(Location2D, PolygonPoints[Index], PolygonPoints[(Index + 1) % PolygonPoints.Num()]);
+		const FVector2D Candidate = RuntimeClosestPointOnSegment2D(Location2D, PolygonPoints[Index], PolygonPoints[(Index + 1) % PolygonPoints.Num()]);
 		const float DistanceSquared = FVector2D::DistSquared(Location2D, Candidate);
 		if (DistanceSquared < ClosestDistanceSquared)
 		{
