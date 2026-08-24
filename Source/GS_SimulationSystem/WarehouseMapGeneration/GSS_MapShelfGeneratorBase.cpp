@@ -128,11 +128,22 @@ AGSSMapShelfGeneratorBase::AGSSMapShelfGeneratorBase()
 	PreviewInstances->SetRelativeTransform(FTransform::Identity);
 	PreviewInstances->SetVisibility(false);
 
+	StagedPreviewInstances = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("StagedPreviewInstances"));
+	StagedPreviewInstances->SetupAttachment(DefaultSceneRoot);
+	StagedPreviewInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StagedPreviewInstances->SetCanEverAffectNavigation(false);
+	StagedPreviewInstances->SetCastShadow(false);
+	StagedPreviewInstances->SetAbsolute(true, true, true);
+	StagedPreviewInstances->SetRelativeTransform(FTransform::Identity);
+	StagedPreviewInstances->SetVisibility(false);
+
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PreviewCubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (PreviewCubeFinder.Succeeded())
 	{
 		PreviewInstances->SetStaticMesh(PreviewCubeFinder.Object);
+		StagedPreviewInstances->SetStaticMesh(PreviewCubeFinder.Object);
 	}
+	RefreshPreviewShelfMaterial();
 
 	ShelfController = CreateDefaultSubobject<USWP_ShelfController>(TEXT("ShelfController"));
 	GenerationParams.ShelfClass = ASWP_ShelfByColumnLayout::StaticClass();
@@ -153,6 +164,14 @@ void AGSSMapShelfGeneratorBase::BeginPlay()
 	SetActorTickEnabled(false);
 }
 
+#if WITH_EDITOR
+void AGSSMapShelfGeneratorBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	RefreshPreviewShelfMaterial();
+}
+#endif
+
 void AGSSMapShelfGeneratorBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -165,6 +184,7 @@ void AGSSMapShelfGeneratorBase::Tick(float DeltaSeconds)
 void AGSSMapShelfGeneratorBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearPreviewInternal();
+	DiscardStagedPreview();
 	if (GetWorld() && (!GetWorld()->IsEditorWorld() || EndPlayReason == EEndPlayReason::Destroyed))
 	{
 		ClearGeneratedShelves();
@@ -1993,6 +2013,11 @@ bool AGSSMapShelfGeneratorBase::AnalyzeSelectedMap(FText& OutError)
 		SetLastError(OutError);
 		return false;
 	}
+	if (!ValidateMapOperationAccess({SelectedMapCode}, OutError))
+	{
+		SetLastError(OutError);
+		return false;
+	}
 
 	FMapData MapData;
 	FText MapError;
@@ -2005,7 +2030,7 @@ bool AGSSMapShelfGeneratorBase::AnalyzeSelectedMap(FText& OutError)
 
 	bool bMapActorSuccess = false;
 	FText MapActorError;
-	Manager->GetGeneratedMapActorByCode(GenerationParams.MapCode, bMapActorSuccess, MapActorError);
+	Manager->GetGeneratedMapActorByCode(SelectedMapCode, bMapActorSuccess, MapActorError);
 	if (!bMapActorSuccess)
 	{
 		OutError = MapActorError.IsEmpty() ? FText::FromString(TEXT("选定地图尚未由 AGVMapManager 生成。")) : MapActorError;
@@ -2016,6 +2041,7 @@ bool AGSSMapShelfGeneratorBase::AnalyzeSelectedMap(FText& OutError)
 	AnalysisMapCode = SelectedMapCode;
 	const bool bSuccess = BuildAnalysisForMap(MapData, Manager, OutError);
 	AnalysisMapCode = bSuccess ? SelectedMapCode : 0;
+	AnalysisInputSignature = bSuccess ? BuildAnalysisInputSignature(Manager, SelectedMapCode) : 0;
 	if (!bSuccess)
 	{
 		SetLastError(OutError);
@@ -2047,16 +2073,90 @@ void AGSSMapShelfGeneratorBase::CustomizeAnalysisResult()
 {
 }
 
+uint32 AGSSMapShelfGeneratorBase::BuildAnalysisInputSignature(AAGVMapManager* Manager, int32 MapCode) const
+{
+	uint32 Signature = GetTypeHash(MapCode);
+	auto AddHash = [&Signature](uint32 Value) { Signature = HashCombine(Signature, Value); };
+	AddHash(GetTypeHash(Manager));
+	AddHash(GetTypeHash(GenerationParams.bUseVolumeFilter));
+	AddHash(GetTypeHash(GenerationParams.bRequireMesNode));
+	AddHash(GetTypeHash(GenerationParams.StartRow));
+	AddHash(GetTypeHash(GenerationParams.StartColumn));
+	AddHash(GetTypeHash(GenerationParams.StartLevel));
+	AddHash(GetTypeHash(GenerationParams.ManualLevelCount));
+	AddHash(GetTypeHash(GenerationParams.DefaultLevelCount));
+	AddHash(GetTypeHash(static_cast<uint8>(GenerationParams.ShelfDirectionMode)));
+	AddHash(GetTypeHash(static_cast<uint8>(GenerationParams.RowSortDirection)));
+	AddHash(GetTypeHash(static_cast<uint8>(GenerationParams.ColumnSortDirection)));
+	AddHash(GetTypeHash(GenerationParams.CustomYawDegrees));
+	AddHash(GetTypeHash(GenerationParams.RowTolerance));
+	AddHash(GetTypeHash(GenerationParams.ColumnGapTolerance));
+	AddHash(GetTypeHash(GenerationParams.SlotLength));
+	AddHash(GetTypeHash(GenerationParams.ShelfDepth));
+	AddHash(GetTypeHash(GenerationParams.LevelHeight));
+	AddHash(GetTypeHash(GenerationParams.BaseHeight));
+	AddHash(GetTypeHash(GenerationParams.MapLayerSpacing));
+	for (const int32 Category : GenerationParams.NodeCategoryFilter)
+	{
+		AddHash(GetTypeHash(Category));
+	}
+	for (const FGSS_AGVMapWarehouseLayerGroup& Group : GenerationParams.WarehouseLayerGroups)
+	{
+		for (const FGSS_AGVMapLayerMatch& Layer : Group.Layers)
+		{
+			AddHash(GetTypeHash(Layer.MapCode));
+			AddHash(GetTypeHash(Layer.ZOffset));
+			AddHash(GetTypeHash(Layer.bOverrideZOffset));
+		}
+	}
+	if (SelectionVolume)
+	{
+		const FTransform VolumeTransform = SelectionVolume->GetComponentTransform();
+		AddHash(GetTypeHash(VolumeTransform.GetLocation()));
+		AddHash(GetTypeHash(VolumeTransform.GetRotation()));
+		AddHash(GetTypeHash(VolumeTransform.GetScale3D()));
+		AddHash(GetTypeHash(SelectionVolume->GetUnscaledBoxExtent()));
+	}
+	if (Manager)
+	{
+		bool bMapActorSuccess = false;
+		FText MapActorError;
+		if (AGVMapActorBase* MapActor = Manager->GetGeneratedMapActorByCode(MapCode, bMapActorSuccess, MapActorError))
+		{
+			const FTransform MapTransform = MapActor->GetActorTransform();
+			AddHash(GetTypeHash(MapTransform.GetLocation()));
+			AddHash(GetTypeHash(MapTransform.GetRotation()));
+			AddHash(GetTypeHash(MapTransform.GetScale3D()));
+		}
+	}
+	return Signature;
+}
+
 bool AGSSMapShelfGeneratorBase::UsesDenseGeometryTopology() const
 {
 	return false;
 }
 
+void AGSSMapShelfGeneratorBase::ResetDerivedGeneratorState()
+{
+}
+
+void AGSSMapShelfGeneratorBase::ApplySpawnedShelfConfiguration(ASWP_ShelfBase* Shelf)
+{
+}
+
 void AGSSMapShelfGeneratorBase::BuildPreviewWorldTransforms(TArray<FTransform>& OutTransforms) const
 {
+	BuildPreviewWorldTransforms(AnalysisResult, OutTransforms);
+}
+
+void AGSSMapShelfGeneratorBase::BuildPreviewWorldTransforms(
+	const FGSS_AGVMapShelfAnalysisResult& Result,
+	TArray<FTransform>& OutTransforms) const
+{
 	OutTransforms.Reset();
-	const float SlotLength = FMath::Max(AnalysisResult.InferredSlotLength, 1.0f);
-	for (const FGSS_AGVMapShelfRow& Row : AnalysisResult.Rows)
+	const float SlotLength = FMath::Max(Result.InferredSlotLength, 1.0f);
+	for (const FGSS_AGVMapShelfRow& Row : Result.Rows)
 	{
 		if (!Row.bEnabled)
 		{
@@ -2093,7 +2193,7 @@ void AGSSMapShelfGeneratorBase::BuildPreviewWorldTransforms(TArray<FTransform>& 
 		}
 	}
 
-	for (const FGSS_AGVMapMappedNode& MappedNode : AnalysisResult.MappedNodes)
+	for (const FGSS_AGVMapMappedNode& MappedNode : Result.MappedNodes)
 	{
 		if (!MappedNode.bEnabled)
 		{
@@ -2126,13 +2226,54 @@ void AGSSMapShelfGeneratorBase::PreparePreviewComponentForWorldInstances()
 	PreviewInstances->UpdateComponentToWorld();
 }
 
+void AGSSMapShelfGeneratorBase::RefreshPreviewShelfMaterial()
+{
+	if (PreviewInstances)
+	{
+		if (PreviewShelfMaterial)
+		{
+			PreviewInstances->SetMaterial(0, PreviewShelfMaterial);
+		}
+		else
+		{
+			PreviewInstances->EmptyOverrideMaterials();
+		}
+	}
+	if (StagedPreviewInstances)
+	{
+		if (PreviewShelfMaterial)
+		{
+			StagedPreviewInstances->SetMaterial(0, PreviewShelfMaterial);
+		}
+		else
+		{
+			StagedPreviewInstances->EmptyOverrideMaterials();
+		}
+	}
+}
+
 bool AGSSMapShelfGeneratorBase::PreviewAnalysis(FText& OutError)
 {
-	if (!AnalysisResult.bSuccess || AnalysisMapCode != GenerationParams.MapCode)
+	AAGVMapManager* Manager = nullptr;
+	if (!ResolveMapManager(Manager, OutError))
 	{
-		OutError = FText::FromString(TEXT("请先对当前 MapCode 执行分析。"));
 		SetLastError(OutError);
 		return false;
+	}
+	const int32 SelectedMapCode = ResolveAnalysisMapCode(Manager, OutError);
+	if (SelectedMapCode <= 0 || !OutError.IsEmpty())
+	{
+		SetLastError(OutError);
+		return false;
+	}
+	const uint32 CurrentInputSignature = BuildAnalysisInputSignature(Manager, SelectedMapCode);
+	if (!AnalysisResult.bSuccess || AnalysisMapCode != SelectedMapCode || AnalysisInputSignature != CurrentInputSignature)
+	{
+		// 仅分析输入发生变化时重新分析，不覆盖手动编辑的候选排数据。
+		if (!AnalyzeSelectedMap(OutError))
+		{
+			return false;
+		}
 	}
 
 	if (!PreviewInstances)
@@ -2143,6 +2284,7 @@ bool AGSSMapShelfGeneratorBase::PreviewAnalysis(FText& OutError)
 	}
 
 	ClearPreviewInternal();
+	RefreshPreviewShelfMaterial();
 	PreparePreviewComponentForWorldInstances();
 	TArray<FTransform> PreviewWorldTransforms;
 	BuildPreviewWorldTransforms(PreviewWorldTransforms);
@@ -2165,6 +2307,7 @@ bool AGSSMapShelfGeneratorBase::PreviewAnalysis(FText& OutError)
 	PreviewInstances->SetVisibility(true, true);
 	PreviewInstances->UpdateBounds();
 	PreviewInstances->MarkRenderStateDirty();
+	OnPreviewVisualizationUpdated();
 	OutError = FText::GetEmpty();
 	SetLastError(OutError);
 	return true;
@@ -2182,6 +2325,33 @@ void AGSSMapShelfGeneratorBase::ClearPreviewInternal()
 void AGSSMapShelfGeneratorBase::ClearPreview()
 {
 	ClearPreviewInternal();
+	OnPreviewVisualizationCleared();
+	SetLastError(FText::GetEmpty());
+}
+
+void AGSSMapShelfGeneratorBase::ResetGeneratorToDefaults()
+{
+	// 先让派生类停止分帧任务并清理附加可视化，再清理基类生成内容。
+	ResetDerivedGeneratorState();
+	ClearPreview();
+	DiscardStagedPreview();
+	ClearGeneratedShelves();
+	ClearLayerAlignmentCache();
+
+	MapManager = nullptr;
+	GenerationParams = FGSS_AGVMapShelfGenerationParamInfo();
+	GenerationParams.ShelfClass = ASWP_ShelfByColumnLayout::StaticClass();
+	GenerationParams.NodeCategoryActorClassMap.Add(4, AGSSAGVMapElevatorActor::StaticClass());
+	AnalysisResult = FGSS_AGVMapShelfAnalysisResult();
+	AnalysisMapCode = 0;
+	AnalysisInputSignature = 0;
+	GenerationProgressPercent = 0.0f;
+	bGenerationActive = false;
+	PendingGenerationRows.Reset();
+	PendingMappedNodes.Reset();
+	PendingGenerationIndex = 0;
+	PendingMappedIndex = 0;
+	PendingGenerationCount = 0;
 	SetLastError(FText::GetEmpty());
 }
 
@@ -2241,6 +2411,7 @@ bool AGSSMapShelfGeneratorBase::SpawnShelfForRow(const FGSS_AGVMapShelfRow& Row,
 	{
 		ShelfByColumnLayout->SlotSize = FVector(SlotLength, ShelfDepth, LevelHeight);
 		ShelfByColumnLayout->ColumnLayouts = Row.ColumnLayouts;
+		ShelfByColumnLayout->SlotLevelExclusions = Row.SlotLevelExclusions;
 	}
 	else if (ASWP_ShelfByTotalSize* ShelfByTotalSize = Cast<ASWP_ShelfByTotalSize>(Shelf))
 	{
@@ -2255,6 +2426,8 @@ bool AGSSMapShelfGeneratorBase::SpawnShelfForRow(const FGSS_AGVMapShelfRow& Row,
 	}
 
 	Shelf->FinishSpawning(SpawnTransform);
+	// FinishSpawning 会执行货架 Blueprint 的构造脚本；显示配置必须在其后写入，避免被默认值覆盖。
+	ApplySpawnedShelfConfiguration(Shelf);
 	Shelf->SWPRefresh();
 	GeneratedShelves.Add(Shelf);
 
@@ -2411,6 +2584,11 @@ void AGSSMapShelfGeneratorBase::FinishGeneration(bool bSuccess)
 	bGenerationActive = false;
 	SetActorTickEnabled(false);
 	GenerationProgressPercent = bSuccess ? 100.0f : GenerationProgressPercent;
+	if (bSuccess)
+	{
+		// 正式货架生成完成后清除临时预览实例，顶部排列覆盖图由后续可视化刷新保留。
+		ClearPreviewInternal();
+	}
 	if (bSuccess && ShelfController)
 	{
 		ShelfController->RefreshShelves();
@@ -2426,10 +2604,16 @@ void AGSSMapShelfGeneratorBase::FinishGeneration(bool bSuccess)
 
 	OnGenerationProgress.Broadcast(GenerationProgressPercent);
 	OnGenerationFinished.Broadcast(bSuccess);
+	OnGenerationVisualizationUpdated(bSuccess);
 }
 
 bool AGSSMapShelfGeneratorBase::ConfirmGenerateShelves(FText& OutError)
 {
+	if (!ValidateShelfGenerationStart(OutError))
+	{
+		SetLastError(OutError);
+		return false;
+	}
 	if (bGenerationActive)
 	{
 		OutError = FText::FromString(TEXT("当前已经有货架生成任务在进行。"));
@@ -2534,30 +2718,38 @@ void AGSSMapShelfGeneratorBase::ClearGeneratedShelves()
 bool AGSSMapShelfGeneratorBase::CollectEnabledNodeWorldLocations(
 	int32 MapCode,
 	AAGVMapManager* Manager,
+	AGVMapActorBase* MapActor,
 	TArray<FVector>& OutLocations,
-	FText& OutError) const
+	bool& bOutCacheHit,
+	FText& OutError)
 {
 	OutLocations.Reset();
-	if (!Manager || MapCode == 0)
+	bOutCacheHit = false;
+	if (!Manager || !MapActor || MapCode == 0)
 	{
 		OutError = FText::FromString(TEXT("地图对齐缺少有效的 MapCode 或 AGVMapManager。"));
 		return false;
+	}
+	// 本地点云只与地图数据和 Actor 实例有关；世界位置、旋转和缩放变化时直接重新变换即可。
+	for (const FLayerPointCacheEntry& Entry : LayerPointCache)
+	{
+		if (Entry.MapCode == MapCode && Entry.Manager.Get() == Manager && Entry.MapActor.Get() == MapActor)
+		{
+			OutLocations.Reserve(Entry.LocalLocations.Num());
+			const FTransform ActorTransform = MapActor->GetActorTransform();
+			for (const FVector& LocalLocation : Entry.LocalLocations)
+			{
+				OutLocations.Add(ActorTransform.TransformPosition(LocalLocation));
+			}
+			bOutCacheHit = true;
+			OutError = FText::GetEmpty();
+			return !OutLocations.IsEmpty();
+		}
 	}
 
 	FMapData MapData;
 	if (!Manager->GetMapDataByCode(MapCode, MapData, OutError))
 	{
-		return false;
-	}
-
-	bool bMapActorSuccess = false;
-	FText MapActorError;
-	AGVMapActorBase* MapActor = Manager->GetGeneratedMapActorByCode(MapCode, bMapActorSuccess, MapActorError);
-	if (!bMapActorSuccess || !MapActor)
-	{
-		OutError = MapActorError.IsEmpty()
-			? FText::FromString(FString::Printf(TEXT("地图 %d 尚未生成，无法执行层对齐。"), MapCode))
-			: MapActorError;
 		return false;
 	}
 
@@ -2583,6 +2775,17 @@ bool AGSSMapShelfGeneratorBase::CollectEnabledNodeWorldLocations(
 		return false;
 	}
 
+	FLayerPointCacheEntry& NewEntry = LayerPointCache.AddDefaulted_GetRef();
+	NewEntry.MapCode = MapCode;
+	NewEntry.Manager = Manager;
+	NewEntry.MapActor = MapActor;
+	NewEntry.LocalLocations.Reserve(OutLocations.Num());
+	const FTransform ActorTransform = MapActor->GetActorTransform();
+	for (const FVector& WorldLocation : OutLocations)
+	{
+		NewEntry.LocalLocations.Add(ActorTransform.InverseTransformPosition(WorldLocation));
+	}
+
 	OutError = FText::GetEmpty();
 	return true;
 }
@@ -2604,15 +2807,35 @@ bool AGSSMapShelfGeneratorBase::ComputeRobustLayerOffset(
 
 	const float SafeTolerance = FMath::Max(Tolerance, 1.0f);
 	const float InverseTolerance = 1.0f / SafeTolerance;
+	// 点数很多时，完整点对投票是 O(N*M) 且会阻塞编辑器。均匀抽样保留整张地图的空间分布，
+	// 后续仍用所有点验证内点数，因此不会把抽样数量当作对齐成功依据。
+	constexpr int32 MaxVoteSamplesPerMap = 384;
+	auto BuildSampleIndices = [](int32 Count, TArray<int32>& OutIndices)
+	{
+		OutIndices.Reset();
+		const int32 SampleCount = FMath::Min(Count, MaxVoteSamplesPerMap);
+		OutIndices.Reserve(SampleCount);
+		for (int32 SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+		{
+			const int32 SourceIndex = (SampleIndex * Count) / SampleCount;
+			OutIndices.Add(SourceIndex);
+		}
+	};
+	TArray<int32> BaseSampleIndices;
+	TArray<int32> LayerSampleIndices;
+	BuildSampleIndices(BaseLocations.Num(), BaseSampleIndices);
+	BuildSampleIndices(LayerLocations.Num(), LayerSampleIndices);
 	TMap<FIntPoint, int32> OffsetVotes;
 	FIntPoint BestBin(0, 0);
 	int32 BestVoteCount = 0;
 
 	// 每一对货位点产生一个平移假设；空间量化投票可抵抗额外通道和少量缺失点。
-	for (const FVector& BaseLocation : BaseLocations)
+	for (const int32 BaseIndex : BaseSampleIndices)
 	{
-		for (const FVector& LayerLocation : LayerLocations)
+		const FVector& BaseLocation = BaseLocations[BaseIndex];
+		for (const int32 LayerIndex : LayerSampleIndices)
 		{
+			const FVector& LayerLocation = LayerLocations[LayerIndex];
 			const FVector2D Delta(BaseLocation.X - LayerLocation.X, BaseLocation.Y - LayerLocation.Y);
 			const FIntPoint Bin(
 				FMath::RoundToInt(Delta.X * InverseTolerance),
@@ -2633,10 +2856,12 @@ bool AGSSMapShelfGeneratorBase::ComputeRobustLayerOffset(
 
 	TArray<float> CandidateX;
 	TArray<float> CandidateY;
-	for (const FVector& BaseLocation : BaseLocations)
+	for (const int32 BaseIndex : BaseSampleIndices)
 	{
-		for (const FVector& LayerLocation : LayerLocations)
+		const FVector& BaseLocation = BaseLocations[BaseIndex];
+		for (const int32 LayerIndex : LayerSampleIndices)
 		{
+			const FVector& LayerLocation = LayerLocations[LayerIndex];
 			const FVector2D Delta(BaseLocation.X - LayerLocation.X, BaseLocation.Y - LayerLocation.Y);
 			const FIntPoint Bin(
 				FMath::RoundToInt(Delta.X * InverseTolerance),
@@ -2659,16 +2884,39 @@ bool AGSSMapShelfGeneratorBase::ComputeRobustLayerOffset(
 	OutOffset.Y = CandidateY[CandidateY.Num() / 2];
 
 	const float ToleranceSquared = SafeTolerance * SafeTolerance;
+	TMap<FIntPoint, TArray<FVector2D>> BaseLocationsByCell;
+	BaseLocationsByCell.Reserve(BaseLocations.Num());
+	for (const FVector& BaseLocation : BaseLocations)
+	{
+		const FVector2D BaseXY(BaseLocation.X, BaseLocation.Y);
+		BaseLocationsByCell.FindOrAdd(FIntPoint(
+			FMath::FloorToInt(BaseXY.X * InverseTolerance),
+			FMath::FloorToInt(BaseXY.Y * InverseTolerance))).Add(BaseXY);
+	}
 	for (const FVector& LayerLocation : LayerLocations)
 	{
 		const FVector2D AlignedLocation(LayerLocation.X + OutOffset.X, LayerLocation.Y + OutOffset.Y);
 		bool bHasInlier = false;
-		for (const FVector& BaseLocation : BaseLocations)
+		const FIntPoint Cell(
+			FMath::FloorToInt(AlignedLocation.X * InverseTolerance),
+			FMath::FloorToInt(AlignedLocation.Y * InverseTolerance));
+		for (int32 OffsetX = -1; OffsetX <= 1 && !bHasInlier; ++OffsetX)
 		{
-			if (FVector2D::DistSquared(AlignedLocation, FVector2D(BaseLocation.X, BaseLocation.Y)) <= ToleranceSquared)
+			for (int32 OffsetY = -1; OffsetY <= 1 && !bHasInlier; ++OffsetY)
 			{
-				bHasInlier = true;
-				break;
+				const TArray<FVector2D>* CellLocations = BaseLocationsByCell.Find(Cell + FIntPoint(OffsetX, OffsetY));
+				if (!CellLocations)
+				{
+					continue;
+				}
+				for (const FVector2D& BaseLocation : *CellLocations)
+				{
+					if (FVector2D::DistSquared(AlignedLocation, BaseLocation) <= ToleranceSquared)
+					{
+						bHasInlier = true;
+						break;
+					}
+				}
 			}
 		}
 		if (bHasInlier)
@@ -2684,12 +2932,16 @@ bool AGSSMapShelfGeneratorBase::ResolveLayerAlignmentOffset(
 	const FGSS_AGVMapWarehouseLayerGroup& Group,
 	const FGSS_AGVMapLayerMatch& Layer,
 	AAGVMapManager* Manager,
+	AGVMapActorBase* BaseMapActor,
+	AGVMapActorBase* LayerMapActor,
 	FVector2D& OutOffset,
 	bool& bOutOffsetFromCurrentLayer,
-	FText& OutError) const
+	bool& bOutAlignmentCacheHit,
+	FText& OutError)
 {
 	OutOffset = FVector2D::ZeroVector;
 	bOutOffsetFromCurrentLayer = false;
+	bOutAlignmentCacheHit = false;
 	if (Group.AlignmentMode == EGSS_AGVMapLayerAlignmentMode::ManualOffset)
 	{
 		// 纯手动模式的数值表示相对底图 Actor 的目标偏移。
@@ -2726,12 +2978,45 @@ bool AGSSMapShelfGeneratorBase::ResolveLayerAlignmentOffset(
 		return true;
 	}
 
+	const int32 BaseMapCode = Group.Layers.Num() > 0 ? Group.Layers[0].MapCode : 0;
+	if (BaseMapCode == 0 || !BaseMapActor || !LayerMapActor)
+	{
+		OutError = FText::FromString(TEXT("鲁棒地图对齐缺少有效的底图或上层地图 Actor。"));
+		return false;
+	}
+
+	// 地图对缓存保存相对底图的局部目标位置，因此底图整体移动、旋转或缩放后仍可复用。
+	for (const FLayerPairAlignmentCacheEntry& Entry : LayerPairAlignmentCache)
+	{
+		if (Entry.BaseMapCode == BaseMapCode
+			&& Entry.LayerMapCode == Layer.MapCode
+			&& FMath::IsNearlyEqual(Entry.Tolerance, Group.AlignmentTolerance)
+			&& Entry.MinimumInliers == Group.MinimumAlignmentInliers
+			&& Entry.Manager.Get() == Manager
+			&& Entry.BaseMapActor.Get() == BaseMapActor
+			&& Entry.LayerMapActor.Get() == LayerMapActor)
+		{
+			const FVector TargetWorld = BaseMapActor->GetActorTransform().TransformPosition(Entry.TargetPositionInBaseSpace);
+			OutOffset = FVector2D(
+				TargetWorld.X - LayerMapActor->GetActorLocation().X,
+				TargetWorld.Y - LayerMapActor->GetActorLocation().Y);
+			bOutOffsetFromCurrentLayer = true;
+			bOutAlignmentCacheHit = true;
+			if (Layer.bUseManualXYOffset)
+			{
+				OutOffset += Layer.ManualXYOffset;
+			}
+			OutError = FText::GetEmpty();
+			return true;
+		}
+	}
+
 	TArray<FVector> BaseLocations;
 	TArray<FVector> LayerLocations;
-	const int32 BaseMapCode = Group.Layers.Num() > 0 ? Group.Layers[0].MapCode : 0;
-	if (BaseMapCode == 0
-		|| !CollectEnabledNodeWorldLocations(BaseMapCode, Manager, BaseLocations, OutError)
-		|| !CollectEnabledNodeWorldLocations(Layer.MapCode, Manager, LayerLocations, OutError))
+	bool bBasePointCacheHit = false;
+	bool bLayerPointCacheHit = false;
+	if (!CollectEnabledNodeWorldLocations(BaseMapCode, Manager, BaseMapActor, BaseLocations, bBasePointCacheHit, OutError)
+		|| !CollectEnabledNodeWorldLocations(Layer.MapCode, Manager, LayerMapActor, LayerLocations, bLayerPointCacheHit, OutError))
 	{
 		if (Layer.bUseManualXYOffset)
 		{
@@ -2768,14 +3053,203 @@ bool AGSSMapShelfGeneratorBase::ResolveLayerAlignmentOffset(
 		return false;
 	}
 
+	const FVector LayerActorLocation = LayerMapActor->GetActorLocation();
+	const FVector TargetWorldPosition(
+		LayerActorLocation.X + OutOffset.X,
+		LayerActorLocation.Y + OutOffset.Y,
+		BaseMapActor->GetActorLocation().Z);
+	FLayerPairAlignmentCacheEntry& NewEntry = LayerPairAlignmentCache.AddDefaulted_GetRef();
+	NewEntry.BaseMapCode = BaseMapCode;
+	NewEntry.LayerMapCode = Layer.MapCode;
+	NewEntry.Tolerance = Group.AlignmentTolerance;
+	NewEntry.MinimumInliers = Group.MinimumAlignmentInliers;
+	NewEntry.Manager = Manager;
+	NewEntry.BaseMapActor = BaseMapActor;
+	NewEntry.LayerMapActor = LayerMapActor;
+	NewEntry.TargetPositionInBaseSpace = BaseMapActor->GetActorTransform().InverseTransformPosition(TargetWorldPosition);
+
 	// 鲁棒点云差是基于上层地图当前位置计算出的移动修正量。
 	bOutOffsetFromCurrentLayer = true;
 	if (Layer.bUseManualXYOffset)
 	{
 		OutOffset += Layer.ManualXYOffset;
 	}
+	UE_LOG(LogTemp, Verbose, TEXT("AGV shelf map point cache: Base=%s Layer=%s"),
+		bBasePointCacheHit ? TEXT("Hit") : TEXT("Miss"),
+		bLayerPointCacheHit ? TEXT("Hit") : TEXT("Miss"));
 	OutError = FText::GetEmpty();
 	return true;
+}
+
+void AGSSMapShelfGeneratorBase::BuildPreviewWorldTransformsForResult(
+	const FGSS_AGVMapShelfAnalysisResult& Result,
+	TArray<FTransform>& OutTransforms) const
+{
+	BuildPreviewWorldTransforms(Result, OutTransforms);
+}
+
+bool AGSSMapShelfGeneratorBase::BeginStagedPreview(FText& OutError)
+{
+	if (!StagedPreviewInstances)
+	{
+		OutError = FText::FromString(TEXT("暂存预览组件未初始化。"));
+		return false;
+	}
+	RefreshPreviewShelfMaterial();
+	StagedPreviewInstances->ClearInstances();
+	StagedPreviewInstances->SetAbsolute(true, true, true);
+	StagedPreviewInstances->SetWorldTransform(FTransform::Identity);
+	StagedPreviewInstances->SetHiddenInGame(true, true);
+	StagedPreviewInstances->SetVisibility(false, true);
+	StagedPreviewInstances->UpdateComponentToWorld();
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool AGSSMapShelfGeneratorBase::AddStagedPreviewInstance(const FTransform& WorldTransform)
+{
+	if (!StagedPreviewInstances || WorldTransform.ContainsNaN()
+		|| WorldTransform.GetScale3D().GetMin() <= KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+	StagedPreviewInstances->AddInstance(WorldTransform, true);
+	return true;
+}
+
+bool AGSSMapShelfGeneratorBase::CommitStagedPreview(FText& OutError)
+{
+	if (!StagedPreviewInstances || StagedPreviewInstances->GetInstanceCount() <= 0)
+	{
+		OutError = FText::FromString(TEXT("暂存预览没有可提交的有效实例。"));
+		return false;
+	}
+
+	if (PreviewInstances)
+	{
+		PreviewInstances->SetVisibility(false, true);
+		PreviewInstances->SetHiddenInGame(true, true);
+	}
+	Swap(PreviewInstances, StagedPreviewInstances);
+	RefreshPreviewShelfMaterial();
+	PreviewInstances->SetHiddenInGame(false, true);
+	PreviewInstances->SetVisibility(true, true);
+	PreviewInstances->UpdateBounds();
+	PreviewInstances->MarkRenderStateDirty();
+
+	StagedPreviewInstances->ClearInstances();
+	StagedPreviewInstances->SetVisibility(false, true);
+	StagedPreviewInstances->SetHiddenInGame(true, true);
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+void AGSSMapShelfGeneratorBase::DiscardStagedPreview()
+{
+	if (StagedPreviewInstances)
+	{
+		StagedPreviewInstances->ClearInstances();
+		StagedPreviewInstances->SetVisibility(false, true);
+		StagedPreviewInstances->SetHiddenInGame(true, true);
+	}
+}
+
+bool AGSSMapShelfGeneratorBase::BuildStagedAnalysisForMapCode(
+	int32 MapCode,
+	FGSS_AGVMapShelfAnalysisResult& OutResult,
+	FText& OutError)
+{
+	OutResult = FGSS_AGVMapShelfAnalysisResult();
+	if (MapCode <= 0 || !ValidateMapOperationAccess({MapCode}, OutError))
+	{
+		if (OutError.IsEmpty())
+		{
+			OutError = FText::FromString(TEXT("暂存分析需要有效的 MapCode。"));
+		}
+		return false;
+	}
+
+	AAGVMapManager* Manager = nullptr;
+	if (!ResolveMapManager(Manager, OutError))
+	{
+		return false;
+	}
+	FMapData MapData;
+	if (!Manager->GetMapDataByCode(MapCode, MapData, OutError))
+	{
+		return false;
+	}
+
+	bool bMapActorSuccess = false;
+	FText MapActorError;
+	Manager->GetGeneratedMapActorByCode(MapCode, bMapActorSuccess, MapActorError);
+	if (!bMapActorSuccess)
+	{
+		OutError = MapActorError.IsEmpty()
+			? FText::FromString(TEXT("暂存分析指定的地图尚未生成。"))
+			: MapActorError;
+		return false;
+	}
+
+	const int32 PreviousMapCode = GenerationParams.MapCode;
+	const int32 PreviousAnalysisMapCode = AnalysisMapCode;
+	FGSS_AGVMapShelfAnalysisResult PreviousResult = MoveTemp(AnalysisResult);
+	GenerationParams.MapCode = MapCode;
+	AnalysisMapCode = MapCode;
+	const bool bSuccess = BuildAnalysisForMap(MapData, Manager, OutError);
+	if (bSuccess)
+	{
+		OutResult = MoveTemp(AnalysisResult);
+	}
+	AnalysisResult = MoveTemp(PreviousResult);
+	AnalysisMapCode = PreviousAnalysisMapCode;
+	GenerationParams.MapCode = PreviousMapCode;
+	return bSuccess;
+}
+
+void AGSSMapShelfGeneratorBase::CommitStagedAnalysis(
+	int32 MapCode,
+	const FGSS_AGVMapShelfAnalysisResult& Result)
+{
+	GenerationParams.MapCode = MapCode;
+	AnalysisMapCode = MapCode;
+	AnalysisResult = Result;
+}
+
+void AGSSMapShelfGeneratorBase::SetWorkflowLastError(const FText& Error)
+{
+	SetLastError(Error);
+}
+
+bool AGSSMapShelfGeneratorBase::ValidateMapOperationAccess(
+	const TArray<int32>& MapCodes,
+	FText& OutError) const
+{
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool AGSSMapShelfGeneratorBase::ValidateShelfGenerationStart(FText& OutError) const
+{
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+void AGSSMapShelfGeneratorBase::OnPreviewVisualizationUpdated()
+{
+}
+
+void AGSSMapShelfGeneratorBase::OnGenerationVisualizationUpdated(bool bSuccess)
+{
+}
+
+void AGSSMapShelfGeneratorBase::OnPreviewVisualizationCleared()
+{
+}
+
+bool AGSSMapShelfGeneratorBase::ResolveMapManagerForWorkflow(AAGVMapManager*& OutManager, FText& OutError) const
+{
+	return ResolveMapManager(OutManager, OutError);
 }
 
 FVector AGSSMapShelfGeneratorBase::BuildLayerAlignmentTarget(
@@ -2793,6 +3267,16 @@ FVector AGSSMapShelfGeneratorBase::BuildLayerAlignmentTarget(
 	return TargetLocation;
 }
 
+FTransform AGSSMapShelfGeneratorBase::BuildLayerPreAlignmentTransform(
+	const FTransform& BaseTransform,
+	const FTransform& LayerTransform) const
+{
+	FTransform Result = LayerTransform;
+	Result.SetRotation(BaseTransform.GetRotation());
+	Result.SetScale3D(BaseTransform.GetScale3D());
+	return Result;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 FVector AGSSMapShelfGeneratorBase::BuildLayerAlignmentTargetForTest(
 	FVector BaseActorLocation,
@@ -2808,7 +3292,113 @@ FVector AGSSMapShelfGeneratorBase::BuildLayerAlignmentTargetForTest(
 		ZOffset,
 		bOffsetFromCurrentLayer);
 }
+
+FTransform AGSSMapShelfGeneratorBase::BuildLayerPreAlignmentTransformForTest(
+	const FTransform& BaseTransform,
+	const FTransform& LayerTransform) const
+{
+	return BuildLayerPreAlignmentTransform(BaseTransform, LayerTransform);
+}
+
+void AGSSMapShelfGeneratorBase::SetPreviewShelfMaterialForTest(UMaterialInterface* Material)
+{
+	PreviewShelfMaterial = Material;
+	RefreshPreviewShelfMaterial();
+}
+
+bool AGSSMapShelfGeneratorBase::DoPreviewComponentsUseMaterialForTest(UMaterialInterface* Material) const
+{
+	return PreviewInstances && StagedPreviewInstances
+		&& PreviewInstances->HasOverrideMaterials()
+		&& StagedPreviewInstances->HasOverrideMaterials()
+		&& PreviewInstances->GetMaterial(0) == Material
+		&& StagedPreviewInstances->GetMaterial(0) == Material;
+}
 #endif
+
+bool AGSSMapShelfGeneratorBase::AlignConfiguredMapLayer(
+	const FGSS_AGVMapWarehouseLayerGroup& Group,
+	int32 LayerIndex,
+	AAGVMapManager* Manager,
+	FText& OutError)
+{
+	if (!Manager || Group.Layers.Num() < 2 || !Group.Layers.IsValidIndex(LayerIndex) || LayerIndex <= 0
+		|| Group.Layers[0].MapCode == 0)
+	{
+		OutError = FText::FromString(TEXT("单层地图对齐参数无效。"));
+		return false;
+	}
+
+	const int32 BaseMapCode = Group.Layers[0].MapCode;
+	const FGSS_AGVMapLayerMatch& Layer = Group.Layers[LayerIndex];
+	if (Layer.MapCode == 0 || Layer.MapCode == BaseMapCode)
+	{
+		OutError = FText::FromString(TEXT("仓库组上层地图代码无效，不能与基础层重复。"));
+		return false;
+	}
+
+	bool bBaseMapSuccess = false;
+	FText BaseMapError;
+	AGVMapActorBase* BaseMapActor = Manager->GetGeneratedMapActorByCode(BaseMapCode, bBaseMapSuccess, BaseMapError);
+	if (!bBaseMapSuccess || !BaseMapActor)
+	{
+		OutError = BaseMapError.IsEmpty() ? FText::FromString(TEXT("仓库组基础层地图尚未生成。")) : BaseMapError;
+		return false;
+	}
+
+	bool bLayerMapSuccess = false;
+	FText LayerMapError;
+	AGVMapActorBase* LayerMapActor = Manager->GetGeneratedMapActorByCode(Layer.MapCode, bLayerMapSuccess, LayerMapError);
+	if (!bLayerMapSuccess || !LayerMapActor)
+	{
+		OutError = LayerMapError.IsEmpty()
+			? FText::FromString(FString::Printf(TEXT("仓库组地图 %d 尚未生成。"), Layer.MapCode))
+			: LayerMapError;
+		return false;
+	}
+
+#if WITH_EDITOR
+	if (GetWorld() && GetWorld()->IsEditorWorld())
+	{
+		LayerMapActor->Modify();
+	}
+#endif
+
+	LayerMapActor->SetActorTransform(BuildLayerPreAlignmentTransform(
+		BaseMapActor->GetActorTransform(),
+		LayerMapActor->GetActorTransform()));
+
+	FVector2D XYOffset;
+	bool bOffsetFromCurrentLayer = false;
+	bool bAlignmentCacheHit = false;
+	if (!ResolveLayerAlignmentOffset(Group, Layer, Manager, BaseMapActor, LayerMapActor,
+		XYOffset, bOffsetFromCurrentLayer, bAlignmentCacheHit, OutError))
+	{
+		return false;
+	}
+
+	const float DefaultSpacing = GenerationParams.MapLayerSpacing > KINDA_SMALL_NUMBER
+		? GenerationParams.MapLayerSpacing
+		: FMath::Max(GenerationParams.LevelHeight, 1.0f);
+	const float LayerSpacing = Group.LayerSpacing > KINDA_SMALL_NUMBER ? Group.LayerSpacing : DefaultSpacing;
+	const float ZOffset = Layer.bOverrideZOffset ? Layer.ZOffset : LayerSpacing * static_cast<float>(LayerIndex);
+	const FVector TargetLocation = BuildLayerAlignmentTarget(
+		BaseMapActor->GetActorLocation(), LayerMapActor->GetActorLocation(), XYOffset, ZOffset, bOffsetFromCurrentLayer);
+	LayerMapActor->SetActorLocation(TargetLocation);
+	UE_LOG(LogTemp, Log, TEXT("AGV shelf map layer aligned: Base=%d Layer=%d OffsetXY=(%.2f, %.2f) OffsetZ=%.2f FromCurrent=%d AlignmentCache=%s Target=(%.2f, %.2f, %.2f) Mode=%d"),
+		BaseMapCode, Layer.MapCode, XYOffset.X, XYOffset.Y, ZOffset, bOffsetFromCurrentLayer ? 1 : 0,
+		bAlignmentCacheHit ? TEXT("Hit") : TEXT("Miss"), TargetLocation.X, TargetLocation.Y, TargetLocation.Z,
+		static_cast<int32>(Group.AlignmentMode));
+
+#if WITH_EDITOR
+	if (GetWorld() && GetWorld()->IsEditorWorld())
+	{
+		LayerMapActor->MarkPackageDirty();
+	}
+#endif
+	OutError = FText::GetEmpty();
+	return true;
+}
 
 bool AGSSMapShelfGeneratorBase::AlignConfiguredMapLayers(FText& OutError)
 {
@@ -2818,7 +3408,6 @@ bool AGSSMapShelfGeneratorBase::AlignConfiguredMapLayers(FText& OutError)
 		SetLastError(OutError);
 		return false;
 	}
-
 	if (GenerationParams.WarehouseLayerGroups.IsEmpty())
 	{
 		OutError = FText::FromString(TEXT("没有配置仓库多层地图组。"));
@@ -2826,9 +3415,23 @@ bool AGSSMapShelfGeneratorBase::AlignConfiguredMapLayers(FText& OutError)
 		return false;
 	}
 
-	const float DefaultSpacing = GenerationParams.MapLayerSpacing > KINDA_SMALL_NUMBER
-		? GenerationParams.MapLayerSpacing
-		: FMath::Max(GenerationParams.LevelHeight, 1.0f);
+	TArray<int32> MapCodes;
+	for (const FGSS_AGVMapWarehouseLayerGroup& Group : GenerationParams.WarehouseLayerGroups)
+	{
+		for (const FGSS_AGVMapLayerMatch& Layer : Group.Layers)
+		{
+			if (Layer.MapCode > 0)
+			{
+				MapCodes.AddUnique(Layer.MapCode);
+			}
+		}
+	}
+	if (!ValidateMapOperationAccess(MapCodes, OutError))
+	{
+		SetLastError(OutError);
+		return false;
+	}
+
 	for (const FGSS_AGVMapWarehouseLayerGroup& Group : GenerationParams.WarehouseLayerGroups)
 	{
 		if (Group.Layers.Num() < 2 || Group.Layers[0].MapCode == 0)
@@ -2837,83 +3440,27 @@ bool AGSSMapShelfGeneratorBase::AlignConfiguredMapLayers(FText& OutError)
 			SetLastError(OutError);
 			return false;
 		}
-
-		bool bBaseMapSuccess = false;
-		FText BaseMapError;
-		const int32 BaseMapCode = Group.Layers[0].MapCode;
-		AGVMapActorBase* BaseMapActor = Manager->GetGeneratedMapActorByCode(BaseMapCode, bBaseMapSuccess, BaseMapError);
-		if (!bBaseMapSuccess || !BaseMapActor)
-		{
-			OutError = BaseMapError.IsEmpty() ? FText::FromString(TEXT("仓库组基础层地图尚未生成。")) : BaseMapError;
-			SetLastError(OutError);
-			return false;
-		}
-
-		const FVector BaseActorLocation = BaseMapActor->GetActorLocation();
-		const float LayerSpacing = Group.LayerSpacing > KINDA_SMALL_NUMBER ? Group.LayerSpacing : DefaultSpacing;
 		for (int32 LayerIndex = 1; LayerIndex < Group.Layers.Num(); ++LayerIndex)
 		{
-			const FGSS_AGVMapLayerMatch& Layer = Group.Layers[LayerIndex];
-			if (Layer.MapCode == 0 || Layer.MapCode == BaseMapCode)
-			{
-				OutError = FText::FromString(TEXT("仓库组上层地图代码无效，不能与基础层重复。"));
-				SetLastError(OutError);
-				return false;
-			}
-
-			bool bLayerMapSuccess = false;
-			FText LayerMapError;
-			AGVMapActorBase* LayerMapActor = Manager->GetGeneratedMapActorByCode(Layer.MapCode, bLayerMapSuccess, LayerMapError);
-			if (!bLayerMapSuccess || !LayerMapActor)
-			{
-				OutError = LayerMapError.IsEmpty() ? FText::FromString(FString::Printf(TEXT("仓库组地图 %d 尚未生成。"), Layer.MapCode)) : LayerMapError;
-				SetLastError(OutError);
-				return false;
-			}
-
-			FVector2D XYOffset;
-			bool bOffsetFromCurrentLayer = false;
-			if (!ResolveLayerAlignmentOffset(Group, Layer, Manager, XYOffset, bOffsetFromCurrentLayer, OutError))
+			if (!AlignConfiguredMapLayer(Group, LayerIndex, Manager, OutError))
 			{
 				SetLastError(OutError);
 				return false;
 			}
-
-			const float ZOffset = Layer.bOverrideZOffset
-				? Layer.ZOffset
-				: LayerSpacing * static_cast<float>(LayerIndex);
-			const FVector TargetLocation = BuildLayerAlignmentTarget(
-				BaseActorLocation,
-				LayerMapActor->GetActorLocation(),
-				XYOffset,
-				ZOffset,
-				bOffsetFromCurrentLayer);
-			LayerMapActor->SetActorLocation(TargetLocation);
-			UE_LOG(LogTemp, Log, TEXT("AGV shelf map layer aligned: Base=%d Layer=%d OffsetXY=(%.2f, %.2f) OffsetZ=%.2f FromCurrent=%d Target=(%.2f, %.2f, %.2f) Mode=%d"),
-				BaseMapCode,
-				Layer.MapCode,
-				XYOffset.X,
-				XYOffset.Y,
-				ZOffset,
-				bOffsetFromCurrentLayer ? 1 : 0,
-				TargetLocation.X,
-				TargetLocation.Y,
-				TargetLocation.Z,
-				static_cast<int32>(Group.AlignmentMode));
-
-#if WITH_EDITOR
-			if (GetWorld() && GetWorld()->IsEditorWorld())
-			{
-				LayerMapActor->Modify();
-				LayerMapActor->MarkPackageDirty();
-			}
-#endif
 		}
 	}
 
 	OutError = FText::GetEmpty();
 	SetLastError(OutError);
 	return true;
+}
+
+void AGSSMapShelfGeneratorBase::ClearLayerAlignmentCache()
+{
+	LayerPointCache.Reset();
+	LayerPairAlignmentCache.Reset();
+	SetLastError(FText::GetEmpty());
+	UE_LOG(LogTemp, Log, TEXT("AGV shelf map layer alignment session cache cleared."));
 }
 
 void AGSSMapShelfGeneratorBase::AnalyzeSelectedMapInEditor()
@@ -2941,6 +3488,11 @@ void AGSSMapShelfGeneratorBase::AlignConfiguredMapLayersInEditor()
 {
 	FText Error;
 	AlignConfiguredMapLayers(Error);
+}
+
+void AGSSMapShelfGeneratorBase::ClearLayerAlignmentCacheInEditor()
+{
+	ClearLayerAlignmentCache();
 }
 
 void AGSSMapShelfGeneratorBase::ClearGeneratedShelvesInEditor()

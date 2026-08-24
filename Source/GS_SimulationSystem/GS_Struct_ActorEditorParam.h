@@ -450,6 +450,10 @@ struct GS_SIMULATIONSYSTEM_API FGSS_AGVMapShelfRow
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AGV货架生成")
 	TArray<FSWP_ShelfColumnLayout> ColumnLayouts;
 
+	// 仅指定层的逻辑库位剔除项；不会拆分货架 Actor，仍可通过 Safe 接口查询理论位置。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AGV货架生成")
+	TArray<FSWP_ShelfSlotLevelExclusion> SlotLevelExclusions;
+
 	// 本段包含的地图节点编码，供调试、人工删改和后续货位绑定使用。
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "AGV货架生成")
 	TArray<int64> NodeCodes;

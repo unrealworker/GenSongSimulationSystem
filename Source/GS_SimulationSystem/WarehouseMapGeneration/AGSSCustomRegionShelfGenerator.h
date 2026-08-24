@@ -29,9 +29,11 @@ public:
 	bool AnalyzeCustomRegion(FText& OutError);
 
 	/** 详情面板按钮：执行自定义区域货架分析。 */
-	UFUNCTION(BlueprintCallable, CallInEditor, Category = "AGV货架生成")
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "AGV货架生成", meta = (DisplayName = "分析自定义区域", DisplayPriority = "20"))
 	void AnalyzeCustomRegionInEditor();
 
 protected:
+	/** 自动选择 SelectionVolume 内占比最高的已生成地图。 */
+	virtual int32 ResolveAnalysisMapCode(AAGVMapManager* Manager, FText& OutError) override;
 	virtual void CustomizeAnalysisResult() override;
 };

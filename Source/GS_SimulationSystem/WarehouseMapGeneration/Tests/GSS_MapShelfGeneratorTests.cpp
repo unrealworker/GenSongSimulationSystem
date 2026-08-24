@@ -7,6 +7,10 @@
 #include "../GSS_AGVMapElevatorActor.h"
 #include "Shelf/SWP_ShelfByColumnLayout.h"
 #include "SWPEditorTools/SWP_ShelfSlotExclusionTool.h"
+#include "Engine/World.h"
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FGSSWarehouseMapShelfGenerationDefaultsTest,
@@ -32,6 +36,36 @@ bool FGSSWarehouseMapShelfGenerationDefaultsTest::RunTest(const FString& Paramet
 		: nullptr;
 	TestTrue(TEXT("category=4 默认映射电梯类"), ElevatorClass && *ElevatorClass == AGSSAGVMapElevatorActor::StaticClass());
 	TestTrue(TEXT("电梯类提供货位排除体积"), AGSSAGVMapElevatorActor::StaticClass()->IsChildOf(ASWP_ShelfSlotExclusionTool::StaticClass()));
+	AGSSDenseWarehouseShelfGenerator* VisualDefaults = NewObject<AGSSDenseWarehouseShelfGenerator>();
+	TestNotNull(TEXT("密集生成器显示组件测试对象有效"), VisualDefaults);
+	if (VisualDefaults)
+	{
+		TestNotNull(TEXT("密集生成器提供作用范围 Cube"), VisualDefaults->ScopeVolumeCube.Get());
+		TestFalse(TEXT("作用范围材质为空时 Cube 隐藏"),
+			VisualDefaults->ScopeVolumeCube && VisualDefaults->ScopeVolumeCube->IsVisible());
+
+		UMaterialInterface* PreviewMaterial = LoadObject<UMaterialInterface>(
+			nullptr,
+			TEXT("/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial"));
+		TestNotNull(TEXT("测试预览材质加载成功"), PreviewMaterial);
+		if (PreviewMaterial)
+		{
+			VisualDefaults->ScopeVolumeMaterial = PreviewMaterial;
+			VisualDefaults->SyncScopeVolumeCubeForTest();
+			TestTrue(TEXT("设置作用范围材质后 Cube 显示"), VisualDefaults->ScopeVolumeCube->IsVisible());
+			TestEqual(TEXT("作用范围 Cube 应用指定材质"), VisualDefaults->ScopeVolumeCube->GetMaterial(0), PreviewMaterial);
+			const FVector ExpectedScale = VisualDefaults->SelectionVolume->GetUnscaledBoxExtent() * (2.0f / 100.0f);
+			TestTrue(TEXT("作用范围 Cube 尺寸跟随 SelectionVolume"),
+				VisualDefaults->ScopeVolumeCube->GetRelativeScale3D().Equals(ExpectedScale));
+
+			VisualDefaults->SetPreviewShelfMaterialForTest(PreviewMaterial);
+			TestTrue(TEXT("当前和暂存预览同步使用指定材质"),
+				VisualDefaults->DoPreviewComponentsUseMaterialForTest(PreviewMaterial));
+			VisualDefaults->SetPreviewShelfMaterialForTest(nullptr);
+			TestFalse(TEXT("预览材质为空时清除指定材质覆盖"),
+				VisualDefaults->DoPreviewComponentsUseMaterialForTest(PreviewMaterial));
+		}
+	}
 	const FGSS_AGVMapMappedNode MappedNodeDefaults;
 	TestEqual(TEXT("映射节点默认排号有效"), MappedNodeDefaults.RowIndex, 1);
 	TestEqual(TEXT("映射节点默认列号有效"), MappedNodeDefaults.ColumnIndex, 1);
@@ -123,6 +157,64 @@ bool FGSSWarehouseMapShelfLayerAlignmentTargetTest::RunTest(const FString& Param
 	TestEqual(TEXT("纯手动偏移相对底图 Actor 计算 X"), ManualTarget.X, 525.0);
 	TestEqual(TEXT("纯手动偏移相对底图 Actor 计算 Y"), ManualTarget.Y, 650.0);
 	TestEqual(TEXT("纯手动层级 Z 基于底图 Actor"), ManualTarget.Z, 700.0);
+
+	const FTransform BaseTransform(
+		FRotator(5.0f, 37.0f, -3.0f),
+		BaseLocation,
+		FVector(2.0f, 0.75f, 1.25f));
+	const FTransform LayerTransform(
+		FRotator(-10.0f, -90.0f, 8.0f),
+		LayerLocation,
+		FVector(0.5f, 3.0f, 4.0f));
+	const FTransform PreAlignmentTransform = Generator->BuildLayerPreAlignmentTransformForTest(
+		BaseTransform,
+		LayerTransform);
+	TestTrue(TEXT("预对齐保留上层地图当前位置"),
+		PreAlignmentTransform.GetLocation().Equals(LayerTransform.GetLocation()));
+	TestTrue(TEXT("预对齐旋转与底图完全一致"),
+		PreAlignmentTransform.GetRotation().Equals(BaseTransform.GetRotation()));
+	TestTrue(TEXT("预对齐缩放与底图完全一致"),
+		PreAlignmentTransform.GetScale3D().Equals(BaseTransform.GetScale3D()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGSSWarehouseMapShelfDensePreviewMapLockTest,
+	"GS.WarehouseMapGeneration.DensePreviewMapLock",
+	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGSSWarehouseMapShelfDensePreviewMapLockTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("DensePreviewMapLockTestWorld"));
+	TestNotNull(TEXT("地图锁测试 World 创建成功"), World);
+	if (!World)
+	{
+		return false;
+	}
+
+	AGSSDenseWarehouseShelfGenerator* First = World->SpawnActor<AGSSDenseWarehouseShelfGenerator>();
+	AGSSDenseWarehouseShelfGenerator* Second = World->SpawnActor<AGSSDenseWarehouseShelfGenerator>();
+	TestNotNull(TEXT("第一个密集生成器创建成功"), First);
+	TestNotNull(TEXT("第二个密集生成器创建成功"), Second);
+	if (!First || !Second)
+	{
+		World->DestroyWorld(false);
+		return false;
+	}
+
+	FText Error;
+	TestTrue(TEXT("第一个生成器一次性占用 1、2、3 号地图"),
+		First->AcquireDensePreviewMapLocksForTest({1, 2, 3}, Error));
+	TestFalse(TEXT("第二个生成器包含重叠的 3 号地图时申请失败"),
+		Second->AcquireDensePreviewMapLocksForTest({3, 4}, Error));
+	TestTrue(TEXT("占用冲突错误包含 MapCode"), Error.ToString().Contains(TEXT("3")));
+	TestTrue(TEXT("占用冲突错误包含占用生成器名称"), Error.ToString().Contains(First->GetName()));
+
+	First->ReleaseDensePreviewMapLocksForTest();
+	TestTrue(TEXT("第一个生成器释放后第二个生成器可以申请原重叠地图"),
+		Second->AcquireDensePreviewMapLocksForTest({2, 3, 4}, Error));
+	Second->ReleaseDensePreviewMapLocksForTest();
+	World->DestroyWorld(false);
 	return true;
 }
 
