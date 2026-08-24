@@ -602,6 +602,7 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 	SpawnedPendingInstanceCount = 0;
 
 	ApplyLoadedMapData(InLoadedMapPath, InLoadedMapData);
+	CapturePersistentRenderConfig();
 	GeneratedMapCodes.Reset();
 	GeneratedMapCodes.Add(MapCode);
 	GeneratedMapData = FMapData();
@@ -656,7 +657,10 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 		BuiltTransforms->CoordinateSystem,
 		BuiltTransforms->MapCodes);
 
-	if (!FAGVMapRenderer::PrepareRoadInstances(this, GenerateConfig.Mat_Road, BuildError))
+	UMaterialInterface* RoadMaterial = PersistentRenderConfig.Road.Material
+		? PersistentRenderConfig.Road.Material.Get()
+		: GenerateConfig.Mat_Road.Get();
+	if (!FAGVMapRenderer::PrepareRoadInstances(this, RoadMaterial, BuildError))
 	{
 		OutError = FText::FromString(BuildError);
 		return false;
@@ -686,7 +690,10 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 		}
 
 		const FAGVMapCategoryPointConfig& CatConfig = GetCategoryPointConfig(Cat);
-		UMaterialInterface* Mat = CatConfig.Material ? CatConfig.Material.Get() : GenerateConfig.Mat_Point.Get();
+		const FAGVMapPersistentHISMVisualConfig& PersistentVisual = GetPersistentVisualConfig(Cat);
+		UMaterialInterface* Mat = CatConfig.Material
+			? CatConfig.Material.Get()
+			: (PersistentVisual.Material ? PersistentVisual.Material.Get() : GenerateConfig.Mat_Point.Get());
 		bool bCollision = CatConfig.Scale > 0.0f ? CatConfig.bEnableCollision : GenerateConfig.bEnablePointCollision;
 
 		if (CatConfig.Mesh)
@@ -734,6 +741,67 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 bool AGVMapActorBase::IsGeneratedMapBuildComplete() const
 {
 	return !bIncrementalInstanceBuildActive && !bPointCodeLabelBuildActive;
+}
+
+bool AGVMapActorBase::IsGeneratedMapRuntimeStateReady() const
+{
+	return !GeneratedMapData.nodes.IsEmpty()
+		&& !GeneratedNodeWorldLocationByCode.IsEmpty()
+		&& !RouteNodeByCode.IsEmpty();
+}
+
+bool AGVMapActorBase::RestoreGeneratedMapRuntimeState(FText& OutError)
+{
+	if (GeneratedMapData.code == 0)
+	{
+		OutError = FText::FromString(TEXT("地图原始数据未保存，无法恢复运行时查询缓存。"));
+		return false;
+	}
+	if (GeneratedMapCodes.IsEmpty())
+	{
+		GeneratedMapCodes.Add(GeneratedMapData.code);
+	}
+
+	FCompleteMapData MapDataForRuntime;
+	MapDataForRuntime.maps.Add(GeneratedMapData);
+	FAGVMapCoordinateSystem CoordinateSystem;
+	CoordinateSystem.Origin = GetActorLocation();
+	CoordinateSystem.XAxis = Arrow ? Arrow->GetForwardVector() : GetActorForwardVector();
+	CoordinateSystem.YAxis = (Arrow1 ? Arrow1->GetForwardVector() : GetActorRightVector()) * -1.0f;
+	CoordinateSystem.ZAxis = FVector::UpVector;
+	// GeneratedCoordinateSystem 仅在当前会话有效。关卡重开后必须用本地图的数据重建中心基准，
+	// 否则节点查询会回到 JSON 原始坐标，和已保存的地图视觉位置不一致。
+	if (!ResolveSelectedMapCenterOrigin(MapDataForRuntime, GeneratedMapCodes, CoordinateSystem))
+	{
+		OutError = FText::FromString(TEXT("持久化 AGV 地图缺少可用于恢复坐标基准的点位或路线数据。"));
+		return false;
+	}
+
+	FString RestoreError;
+	TMap<int32, TArray<FTransform>> IgnoredPointTransforms;
+	TMap<int32, TArray<int64>> PointCodesByCategory;
+	if (!FAGVMapRebuilder::BuildPointTransforms(
+			MapDataForRuntime, GeneratedMapCodes, GenerateConfig.ScaleX, GenerateConfig.ScaleY,
+			GenerateConfig, CoordinateSystem, IgnoredPointTransforms, PointCodesByCategory, RestoreError))
+	{
+		OutError = FText::FromString(RestoreError);
+		return false;
+	}
+
+	TMap<int64, FVector> NodeWorldLocations;
+	if (!FAGVMapRebuilder::BuildNodeLocationMap(
+			MapDataForRuntime, GeneratedMapCodes, GenerateConfig.ScaleX, GenerateConfig.ScaleY,
+			CoordinateSystem, NodeWorldLocations, RestoreError))
+	{
+		OutError = FText::FromString(RestoreError);
+		return false;
+	}
+
+	ApplyGeneratedMapState(NodeWorldLocations, PointCodesByCategory, CoordinateSystem, GeneratedMapCodes);
+	// 点码标签本身是临时组件，按保存的 GenerateConfig 重新创建，不触碰地图 HISM 视觉。
+	BuildPointCodeLabels();
+	OutError = FText::GetEmpty();
+	return true;
 }
 
 float AGVMapActorBase::GetGeneratedMapBuildProgressPercent() const
@@ -1201,7 +1269,7 @@ UTextRenderComponent* AGVMapActorBase::CreatePointCodeLabelComponent(int64 NodeC
 
 	const FString CodeText = FString::Printf(TEXT("%lld"), NodeCode);
 	const FName ComponentName(*FString::Printf(TEXT("PointCode_%lld"), NodeCode));
-	UTextRenderComponent* TextComponent = NewObject<UTextRenderComponent>(this, ComponentName);
+	UTextRenderComponent* TextComponent = NewObject<UTextRenderComponent>(this, ComponentName, RF_Transient);
 	if (!TextComponent)
 	{
 		return nullptr;
@@ -1446,11 +1514,28 @@ bool AGVMapActorBase::GetCurrentNodeWorldLocationByCode(int64 NodeCode, FVector&
 
 bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 {
-	if (LoadedMapPath.IsEmpty() || LoadedMapData.maps.IsEmpty())
+	if (LoadedMapData.maps.IsEmpty() && GeneratedMapData.code != 0)
 	{
-		OutError = FText::FromString(TEXT("Map data has not been loaded."));
+		// 持久化地图不保存整份 JSON，仅由当前 MapCode 的原始数据恢复临时渲染与查询缓存。
+		LoadedMapData = FCompleteMapData();
+		LoadedMapData.maps.Add(GeneratedMapData);
+	}
+	if (LoadedMapData.maps.IsEmpty())
+	{
+		OutError = FText::FromString(TEXT("地图原始数据未保存，无法恢复地图渲染。"));
 		return false;
 	}
+	// 兼容旧关卡：早期版本未序列化 GeneratedMapCodes，但 GeneratedMapData 已保存单张地图身份。
+	if (GeneratedMapCodes.IsEmpty() && GeneratedMapData.code != 0)
+	{
+		GeneratedMapCodes.Add(GeneratedMapData.code);
+	}
+	if (GeneratedMapCodes.IsEmpty())
+	{
+		OutError = FText::FromString(TEXT("Map code state has not been saved."));
+		return false;
+	}
+	ApplyPersistentRenderConfig();
 
 	bIncrementalInstanceBuildActive = false;
 	bPointCodeLabelBuildActive = false;
@@ -1541,7 +1626,10 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 		}
 
 		const FAGVMapCategoryPointConfig& CatConfig = GetCategoryPointConfig(Cat);
-		UMaterialInterface* Mat = CatConfig.Material ? CatConfig.Material.Get() : GenerateConfig.Mat_Point.Get();
+		const FAGVMapPersistentHISMVisualConfig& PersistentVisual = GetPersistentVisualConfig(Cat);
+		UMaterialInterface* Mat = CatConfig.Material
+			? CatConfig.Material.Get()
+			: (PersistentVisual.Material ? PersistentVisual.Material.Get() : GenerateConfig.Mat_Point.Get());
 
 		if (CatConfig.Mesh)
 		{
@@ -1561,7 +1649,10 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 	}
 
 	int32 SpawnedRoadCount = 0;
-	if (!FAGVMapRenderer::ApplyRoadInstances(this, RoadTransforms, GenerateConfig.Mat_Road, SpawnedRoadCount, RebuildError))
+	UMaterialInterface* RoadMaterial = PersistentRenderConfig.Road.Material
+		? PersistentRenderConfig.Road.Material.Get()
+		: GenerateConfig.Mat_Road.Get();
+	if (!FAGVMapRenderer::ApplyRoadInstances(this, RoadTransforms, RoadMaterial, SpawnedRoadCount, RebuildError))
 	{
 		OutError = FText::FromString(RebuildError);
 		return false;
@@ -1614,4 +1705,65 @@ const FAGVMapCategoryPointConfig& AGVMapActorBase::GetCategoryPointConfig(int32 
 	}
 	static const FAGVMapCategoryPointConfig DefaultConfig;
 	return DefaultConfig;
+}
+
+const FAGVMapPersistentHISMVisualConfig& AGVMapActorBase::GetPersistentVisualConfig(int32 Category) const
+{
+	switch (Category)
+	{
+		case 1: return PersistentRenderConfig.WayPoint;
+		case 4: return PersistentRenderConfig.ElevatorPoint;
+		case 5: return PersistentRenderConfig.CargoPoint;
+		case 6: return PersistentRenderConfig.CachePoint;
+		case 7: return PersistentRenderConfig.ChargerPoint;
+		default: break;
+	}
+	static const FAGVMapPersistentHISMVisualConfig DefaultConfig;
+	return DefaultConfig;
+}
+
+void AGVMapActorBase::CapturePersistentRenderConfig()
+{
+	auto Capture = [](UHierarchicalInstancedStaticMeshComponent* Component, FAGVMapPersistentHISMVisualConfig& OutConfig)
+	{
+		if (!Component)
+		{
+			return;
+		}
+		OutConfig.Mesh = Component->GetStaticMesh();
+		OutConfig.Material = Component->GetMaterial(0);
+	};
+
+	Capture(HISM_Point, PersistentRenderConfig.WayPoint);
+	Capture(HISM_Point_Elevator, PersistentRenderConfig.ElevatorPoint);
+	Capture(HISM_Point_Cargo, PersistentRenderConfig.CargoPoint);
+	Capture(HISM_Point_Cache, PersistentRenderConfig.CachePoint);
+	Capture(HISM_Point_Charger, PersistentRenderConfig.ChargerPoint);
+	Capture(HISM_Road, PersistentRenderConfig.Road);
+}
+
+void AGVMapActorBase::ApplyPersistentRenderConfig()
+{
+	auto Apply = [](UHierarchicalInstancedStaticMeshComponent* Component, const FAGVMapPersistentHISMVisualConfig& Config)
+	{
+		if (!Component)
+		{
+			return;
+		}
+		if (Config.Mesh)
+		{
+			Component->SetStaticMesh(Config.Mesh.Get());
+		}
+		if (Config.Material)
+		{
+			Component->SetMaterial(0, Config.Material.Get());
+		}
+	};
+
+	Apply(HISM_Point, PersistentRenderConfig.WayPoint);
+	Apply(HISM_Point_Elevator, PersistentRenderConfig.ElevatorPoint);
+	Apply(HISM_Point_Cargo, PersistentRenderConfig.CargoPoint);
+	Apply(HISM_Point_Cache, PersistentRenderConfig.CachePoint);
+	Apply(HISM_Point_Charger, PersistentRenderConfig.ChargerPoint);
+	Apply(HISM_Road, PersistentRenderConfig.Road);
 }
