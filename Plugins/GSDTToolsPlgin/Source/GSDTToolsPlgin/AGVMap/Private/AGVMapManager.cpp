@@ -299,6 +299,18 @@ AGVMapActorBase* AAGVMapManager::GetGeneratedMapActorByCode(int32 MapCode, bool&
 	return nullptr;
 }
 
+bool AAGVMapManager::EnsureGeneratedMapIndex(FText& OutError)
+{
+	if (!GeneratedMapActorsByCode.IsEmpty())
+	{
+		OutError = FText::GetEmpty();
+		return true;
+	}
+
+	OutError = FText::FromString(TEXT("当前没有可用的 AGV 地图索引，请先加载或生成地图。"));
+	return false;
+}
+
 TMap<int32, AGVMapActorBase*> AAGVMapManager::GetGeneratedMapActorMap() const
 {
 	TMap<int32, AGVMapActorBase*> Result;

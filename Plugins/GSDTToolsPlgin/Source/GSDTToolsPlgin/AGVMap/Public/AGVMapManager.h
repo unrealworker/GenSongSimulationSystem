@@ -72,6 +72,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "GSDT Tools|AGVMap")
 	AGVMapActorBase* GetGeneratedMapActorByCode(int32 MapCode, bool& bSuccess, FText& OutError) const;
 
+	/** 确保 MapCode 到地图 Actor 的运行时查询索引可用；编辑器持久化子类会在关卡重开后自动恢复索引。 */
+	virtual bool EnsureGeneratedMapIndex(FText& OutError);
+
 	UFUNCTION(BlueprintPure, Category = "GSDT Tools|AGVMap")
 	TMap<int32, AGVMapActorBase*> GetGeneratedMapActorMap() const;
 
@@ -181,8 +184,13 @@ private:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
 	FCompleteMapData LoadedMapData;
 
+
+protected:
+	/** 已生成地图的运行时查询索引；编辑器持久化子类可在关卡加载后恢复此索引。 */
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<AGVMapActorBase>> GeneratedMapActorsByCode;
+
+private:
 
 	/** SetVisibleMapsByCodes 后当前被隐藏的 MapCode 集合。 */
 	UPROPERTY(Transient)

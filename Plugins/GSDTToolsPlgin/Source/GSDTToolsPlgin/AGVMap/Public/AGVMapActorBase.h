@@ -94,6 +94,39 @@ struct FAGVMapCategoryPointConfig
 	TEnumAsByte<ECollisionChannel> CollisionObjectType = ECC_WorldStatic;
 };
 
+/** 持久化地图的轻量渲染外观；只保存模型和首个材质槽，不保存 HISM 实例数据。 */
+USTRUCT()
+struct FAGVMapPersistentHISMVisualConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> Mesh = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> Material = nullptr;
+};
+
+/** AGV 地图各点类型与道路的持久化外观配置。 */
+USTRUCT()
+struct FAGVMapPersistentRenderConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FAGVMapPersistentHISMVisualConfig WayPoint;
+	UPROPERTY()
+	FAGVMapPersistentHISMVisualConfig ElevatorPoint;
+	UPROPERTY()
+	FAGVMapPersistentHISMVisualConfig CargoPoint;
+	UPROPERTY()
+	FAGVMapPersistentHISMVisualConfig CachePoint;
+	UPROPERTY()
+	FAGVMapPersistentHISMVisualConfig ChargerPoint;
+	UPROPERTY()
+	FAGVMapPersistentHISMVisualConfig Road;
+};
+
 USTRUCT(BlueprintType)
 struct FAGVMapGenerateConfig
 {
@@ -256,6 +289,12 @@ public:
 	/** 当前地图 Actor 的分帧生成是否已经完成。 */
 	bool IsGeneratedMapBuildComplete() const;
 
+	/** 查询当前会话的节点坐标和路线索引是否已由持久化地图数据恢复。 */
+	bool IsGeneratedMapRuntimeStateReady() const;
+
+	/** 仅恢复节点坐标和路线查询缓存，不修改已保存的 HISM 实例、模型、材质或地图变换。 */
+	bool RestoreGeneratedMapRuntimeState(FText& OutError);
+
 	/** 当前地图 Actor 的分帧生成进度，范围 0 到 100。 */
 	float GetGeneratedMapBuildProgressPercent() const;
 
@@ -333,10 +372,11 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	/** 仅用于当前会话的完整 JSON 数据；持久化地图只保存 GeneratedMapData，避免每张地图重复保存整份 JSON。 */
+	UPROPERTY(Transient)
 	FString LoadedMapPath;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient)
 	FCompleteMapData LoadedMapData;
 
 	/** 当前 Actor 生成并管理的单张地图数据。 */
@@ -350,7 +390,13 @@ private:
 
 	FAGVMapCoordinateSystem GeneratedCoordinateSystem;
 
+	/** 本 Actor 已生成地图的 Code；持久化编辑器地图重开关卡后据此恢复查询和渲染状态。 */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "GSDT Tools|AGVMap", meta = (AllowPrivateAccess = "true"))
 	TArray<int32> GeneratedMapCodes;
+
+	/** 持久化地图的轻量外观配置，防止临时 HISM 组件丢失蓝图或实例设置的模型与材质。 */
+	UPROPERTY()
+	FAGVMapPersistentRenderConfig PersistentRenderConfig;
 
 	/** 动态路线道路索引，按相邻节点对 O(1) 查询道路。 */
 	TMap<FRouteRoadPairKey, const FMapRoad*> RouteRoadByNodePair;
@@ -462,6 +508,9 @@ private:
 
 	/** 按当前状态决定是否需要启用 Tick。 */
 	void RefreshTickEnabled();
+	void CapturePersistentRenderConfig();
+	void ApplyPersistentRenderConfig();
+	const FAGVMapPersistentHISMVisualConfig& GetPersistentVisualConfig(int32 Category) const;
 
 	/** 判断节点是否位于当前玩家视口附近。 */
 	bool IsNodeLocationInViewport(const FVector& WorldLocation) const;
