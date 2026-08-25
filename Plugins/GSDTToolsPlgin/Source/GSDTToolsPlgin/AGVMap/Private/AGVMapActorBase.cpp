@@ -19,6 +19,30 @@ namespace
 	constexpr int32 MaxPointCodeDigits = 5;
 	constexpr float PointCodeVisibilityUpdateInterval = 0.2f;
 
+	/** 解析道路材质，兼容旧持久化地图中尚未保存道路材质的情况。 */
+	UMaterialInterface* ResolveRoadMaterial(
+		const FAGVMapPersistentHISMVisualConfig& PersistentConfig,
+		UMaterialInterface* ConfiguredMaterial,
+		const UHierarchicalInstancedStaticMeshComponent* RoadComponent)
+	{
+		if (PersistentConfig.Material)
+		{
+			return PersistentConfig.Material.Get();
+		}
+
+		if (ConfiguredMaterial)
+		{
+			return ConfiguredMaterial;
+		}
+
+		if (RoadComponent && RoadComponent->GetMaterial(0))
+		{
+			return RoadComponent->GetMaterial(0);
+		}
+
+		return LoadObject<UMaterialInterface>(nullptr, TEXT("/GSDTToolsPlgin/Material/Mat_Point.Mat_Point"));
+	}
+
 	bool ShouldUseMap(int32 MapCode, const TArray<int32>& AllowedMapCodes)
 	{
 		return AllowedMapCodes.IsEmpty() || AllowedMapCodes.Contains(MapCode);
@@ -229,6 +253,10 @@ AGVMapActorBase::AGVMapActorBase()
 	if (RoadMeshFinder.Succeeded())
 	{
 		HISM_Road->SetStaticMesh(RoadMeshFinder.Object);
+	}
+	if (RoadMaterialFinder.Succeeded())
+	{
+		HISM_Road->SetMaterial(0, RoadMaterialFinder.Object);
 	}
 
 	HISM_Point_Elevator = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Point_Elevator"));
@@ -657,9 +685,10 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 		BuiltTransforms->CoordinateSystem,
 		BuiltTransforms->MapCodes);
 
-	UMaterialInterface* RoadMaterial = PersistentRenderConfig.Road.Material
-		? PersistentRenderConfig.Road.Material.Get()
-		: GenerateConfig.Mat_Road.Get();
+	UMaterialInterface* RoadMaterial = ResolveRoadMaterial(
+		PersistentRenderConfig.Road,
+		GenerateConfig.Mat_Road.Get(),
+		HISM_Road);
 	if (!FAGVMapRenderer::PrepareRoadInstances(this, RoadMaterial, BuildError))
 	{
 		OutError = FText::FromString(BuildError);
@@ -1649,9 +1678,10 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 	}
 
 	int32 SpawnedRoadCount = 0;
-	UMaterialInterface* RoadMaterial = PersistentRenderConfig.Road.Material
-		? PersistentRenderConfig.Road.Material.Get()
-		: GenerateConfig.Mat_Road.Get();
+	UMaterialInterface* RoadMaterial = ResolveRoadMaterial(
+		PersistentRenderConfig.Road,
+		GenerateConfig.Mat_Road.Get(),
+		HISM_Road);
 	if (!FAGVMapRenderer::ApplyRoadInstances(this, RoadTransforms, RoadMaterial, SpawnedRoadCount, RebuildError))
 	{
 		OutError = FText::FromString(RebuildError);
