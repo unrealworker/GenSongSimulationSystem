@@ -325,13 +325,15 @@ void AGS_ModePawnBase::UpdateFlyTo(float DeltaTime)
 
 	const FVector NewLocation = FMath::VInterpTo(GetViewLocation(), FlyToTargetLocation, DeltaTime, FlyToInterpSpeed);
 	const float NewPitch = FMath::FInterpTo(GetViewPitch(), FlyToTargetPitch, DeltaTime, FlyToInterpSpeed);
-	const float NewYaw = FMath::FInterpTo(GetViewYaw(), FlyToTargetYaw, DeltaTime, FlyToInterpSpeed);
+	const float CurrentYaw = GetViewYaw();
+	const float YawDelta = FMath::FindDeltaAngleDegrees(CurrentYaw, FlyToTargetYaw);
+	const float NewYaw = CurrentYaw + FMath::FInterpTo(0.0f, YawDelta, DeltaTime, FlyToInterpSpeed);
 	const float NewSpringArmLength = FMath::FInterpTo(GetViewSpringArmLength(), FlyToTargetSpringArmLength, DeltaTime, FlyToInterpSpeed);
 	ApplyViewState(NewLocation, NewPitch, NewYaw, NewSpringArmLength);
 
 	const bool bLocationReached = NewLocation.Equals(FlyToTargetLocation, 1.0f);
 	const bool bPitchReached = FMath::IsNearlyEqual(NewPitch, FlyToTargetPitch, 0.2f);
-	const bool bYawReached = FMath::IsNearlyEqual(NewYaw, FlyToTargetYaw, 0.2f);
+	const bool bYawReached = FMath::Abs(FMath::FindDeltaAngleDegrees(NewYaw, FlyToTargetYaw)) <= 0.2f;
 	const bool bArmReached = FMath::IsNearlyEqual(NewSpringArmLength, FlyToTargetSpringArmLength, 1.0f);
 	if (bLocationReached && bPitchReached && bYawReached && bArmReached)
 	{

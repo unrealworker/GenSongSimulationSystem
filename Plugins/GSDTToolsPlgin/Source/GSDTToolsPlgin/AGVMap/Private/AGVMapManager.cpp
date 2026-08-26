@@ -35,15 +35,10 @@ AAGVMapManager::AAGVMapManager()
 	SetRootComponent(DefaultSceneRoot);
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PointMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RoadMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RouteHighlightMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_RoutRoad.Mat_RoutRoad'"));
 	if (PointMaterialFinder.Succeeded())
 	{
 		Config.GenerateConfig.Mat_Point = PointMaterialFinder.Object;
-	}
-	if (RoadMaterialFinder.Succeeded())
-	{
-		Config.GenerateConfig.Mat_Road = RoadMaterialFinder.Object;
 	}
 	if (RouteHighlightMaterialFinder.Succeeded())
 	{

@@ -23,9 +23,10 @@ namespace
 	UMaterialInterface* ResolveRoadMaterial(
 		const FAGVMapPersistentHISMVisualConfig& PersistentConfig,
 		UMaterialInterface* ConfiguredMaterial,
-		const UHierarchicalInstancedStaticMeshComponent* RoadComponent)
+		const UHierarchicalInstancedStaticMeshComponent* RoadComponent,
+		bool bPreferPersistentConfig)
 	{
-		if (PersistentConfig.Material)
+		if (bPreferPersistentConfig && PersistentConfig.Material)
 		{
 			return PersistentConfig.Material.Get();
 		}
@@ -33,6 +34,11 @@ namespace
 		if (ConfiguredMaterial)
 		{
 			return ConfiguredMaterial;
+		}
+
+		if (PersistentConfig.Material)
+		{
+			return PersistentConfig.Material.Get();
 		}
 
 		if (RoadComponent && RoadComponent->GetMaterial(0))
@@ -219,16 +225,11 @@ AGVMapActorBase::AGVMapActorBase()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PointMeshFinder(TEXT("/Script/Engine.StaticMesh'/GSDTToolsPlgin/Mesh/SM_Point.SM_Point'"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> RoadMeshFinder(TEXT("/Script/Engine.StaticMesh'/GSDTToolsPlgin/Mesh/SM_Plane_Line.SM_Plane_Line'"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PointMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RoadMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_Point.Mat_Point'"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RouteHighlightMaterialFinder(TEXT("/Script/Engine.Material'/GSDTToolsPlgin/Material/Mat_RoutRoad.Mat_RoutRoad'"));
 
 	if (PointMaterialFinder.Succeeded())
 	{
 		GenerateConfig.Mat_Point = PointMaterialFinder.Object;
-	}
-	if (RoadMaterialFinder.Succeeded())
-	{
-		GenerateConfig.Mat_Road = RoadMaterialFinder.Object;
 	}
 	if (RouteHighlightMaterialFinder.Succeeded())
 	{
@@ -253,10 +254,6 @@ AGVMapActorBase::AGVMapActorBase()
 	if (RoadMeshFinder.Succeeded())
 	{
 		HISM_Road->SetStaticMesh(RoadMeshFinder.Object);
-	}
-	if (RoadMaterialFinder.Succeeded())
-	{
-		HISM_Road->SetMaterial(0, RoadMaterialFinder.Object);
 	}
 
 	HISM_Point_Elevator = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("HISM_Point_Elevator"));
@@ -688,7 +685,11 @@ bool AGVMapActorBase::BuildGeneratedMapFromLoadedData(
 	UMaterialInterface* RoadMaterial = ResolveRoadMaterial(
 		PersistentRenderConfig.Road,
 		GenerateConfig.Mat_Road.Get(),
-		HISM_Road);
+		HISM_Road,
+		false);
+	// The constructor material can be a placeholder. Persist the material selected
+	// for this initial build so later rebuilds do not restore that placeholder.
+	PersistentRenderConfig.Road.Material = RoadMaterial;
 	if (!FAGVMapRenderer::PrepareRoadInstances(this, RoadMaterial, BuildError))
 	{
 		OutError = FText::FromString(BuildError);
@@ -1681,7 +1682,8 @@ bool AGVMapActorBase::RebuildGeneratedMapFromCurrentState(FText& OutError)
 	UMaterialInterface* RoadMaterial = ResolveRoadMaterial(
 		PersistentRenderConfig.Road,
 		GenerateConfig.Mat_Road.Get(),
-		HISM_Road);
+		HISM_Road,
+		true);
 	if (!FAGVMapRenderer::ApplyRoadInstances(this, RoadTransforms, RoadMaterial, SpawnedRoadCount, RebuildError))
 	{
 		OutError = FText::FromString(RebuildError);

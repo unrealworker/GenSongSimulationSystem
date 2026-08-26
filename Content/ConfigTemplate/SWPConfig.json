@@ -7,10 +7,14 @@
 		"PakRadius": 75,
 		"SC_ColumnOffset": -1
 	},
-	"SWP_HTTPController":
+	"SWP_HttpController":
 	{
 		"HttpPakColumnOffset": 0,
 		"HttpPakLayerOffset": 0
+	},
+	"SWP_MqttController":
+	{
+		"bAGVDoubleMqtt": false
 	},
 	"SWPDebug":
 	{

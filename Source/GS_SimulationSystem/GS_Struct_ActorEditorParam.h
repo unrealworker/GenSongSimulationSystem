@@ -5,6 +5,7 @@
 #include "RGV/RGVTrackPathComponent.h"
 #include "Shelf/SWP_ShelfByColumnLayout.h"
 #include "GS_Enum.h"
+#include "../../Plugins/SmartAGVPlatform/Source/SmartAGVPlatform/Public/WarehouseMapGeneration/SmartAGVMapShelfTypes.h"
 #include "GS_Struct_ActorEditorParam.generated.h"
 
 class ASWP_ShelfBase;
@@ -222,4 +223,32 @@ struct GS_SIMULATIONSYSTEM_API FGSS_Elevator_ParamInfo : public FGSS_EditorParam
 	//纵深
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	float Depth = 240.;
+};
+
+//密集库生成器参数结构
+USTRUCT(BlueprintType)
+struct GS_SIMULATIONSYSTEM_API FGSS_DenseWarehouseShelfGenerator_ParamInfo : public FGSS_EditorParamBaseInfo
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FString BindMapCode_ReadOnly = "";
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	EGSS_AGVShelfDirectionMode ShelfDirection = EGSS_AGVShelfDirectionMode::Auto;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	EGSS_AGVShelfIndexSortDirection RowSortDirection = EGSS_AGVShelfIndexSortDirection::Forward;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	EGSS_AGVShelfIndexSortDirection ColumnSortDirection = EGSS_AGVShelfIndexSortDirection::Forward;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 StartRow = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 StartColumn = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 StartLevel = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float LevelHeight = 200.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	int32 LayerCount = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	TArray<int32> MapCodeArray;
+	
 };
