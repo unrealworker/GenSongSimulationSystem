@@ -230,8 +230,26 @@ USTRUCT(BlueprintType)
 struct GS_SIMULATIONSYSTEM_API FGSS_DenseWarehouseShelfGenerator_ParamInfo : public FGSS_EditorParamBaseInfo
 {
 	GENERATED_BODY()
+	FGSS_DenseWarehouseShelfGenerator_ParamInfo()
+	{
+		PropertyNameMap.Add(TEXT("BindMapCode_ReadOnly"), TEXT("绑定地图"));
+		PropertyNameMap.Add(TEXT("ShelfDirection"), TEXT("货架方向"));
+		PropertyNameMap.Add(TEXT("RowSortDirection"), TEXT("排顺序"));
+		PropertyNameMap.Add(TEXT("ColumnSortDirection"), TEXT("列顺序"));
+		PropertyNameMap.Add(TEXT("StartRow"), TEXT("起始排号"));
+		PropertyNameMap.Add(TEXT("StartColumn"), TEXT("起始列号"));
+		PropertyNameMap.Add(TEXT("StartLevel"), TEXT("起始层号"));
+		PropertyNameMap.Add(TEXT("ShelfWidth"), TEXT("货位深度"));
+		PropertyNameMap.Add(TEXT("LevelHeight"), TEXT("货位高度"));
+		PropertyNameMap.Add(TEXT("LayerCount"), TEXT("货架层数"));
+		PropertyNameMap.Add(TEXT("MapCodeArray"), TEXT("每层地图编号"));
+		
+		PropertyNameMap.Add(TEXT("DenseShelfTitleDisplaySide"), TEXT("标牌生成类型"));
+		PropertyNameMap.Add(TEXT("DenseShelfFootDisplaySide"), TEXT("货架支脚类型"));
+		
+	}
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
-	FString BindMapCode_ReadOnly = "";
+	FString BindMapCode_ReadOnly = TEXT("无");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	EGSS_AGVShelfDirectionMode ShelfDirection = EGSS_AGVShelfDirectionMode::Auto;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
@@ -245,10 +263,19 @@ struct GS_SIMULATIONSYSTEM_API FGSS_DenseWarehouseShelfGenerator_ParamInfo : pub
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	int32 StartLevel = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float ShelfWidth = 107.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	float LevelHeight = 200.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	int32 LayerCount = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	TArray<int32> MapCodeArray;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	FName GroupTitleName = TEXT("外观配置");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	ESWP_ShelfTitleDisplaySide DenseShelfTitleDisplaySide = ESWP_ShelfTitleDisplaySide::Both;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	ESWP_ShelfFootDisplaySide DenseShelfFootDisplaySide = ESWP_ShelfFootDisplaySide::Bottom;
 	
 };
