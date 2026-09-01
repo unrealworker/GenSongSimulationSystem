@@ -551,8 +551,12 @@ bool AGS_2DEditorModePawn::TryCalculateFocusTarget(const TArray<AActor*>& Actors
 			continue;
 		}
 
-		FocusBox += Actor->GetComponentsBoundingBox(true);
-		bHasValidActor = true;
+		FBox ActorBounds(EForceInit::ForceInit);
+		if (GetVisibleEntityBoundsForFocus(Actor, ActorBounds))
+		{
+			FocusBox += ActorBounds;
+			bHasValidActor = true;
+		}
 	}
 
 	if (!bHasValidActor || !FocusBox.IsValid)

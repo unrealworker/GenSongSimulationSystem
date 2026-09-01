@@ -3,7 +3,12 @@
 #include "GS_ModePawnBase.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/LineBatchComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/ShapeComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -70,15 +75,14 @@ bool AGS_ModePawnBase::FocusActors(const TArray<AActor*>& Actors, float ScreenRa
 			continue;
 		}
 
-		if (!FirstValidActor)
-		{
-			FirstValidActor = Actor;
-		}
-
-		const FBox ActorBounds = Actor->GetComponentsBoundingBox(true, true);
-		if (ActorBounds.IsValid)
+		FBox ActorBounds(EForceInit::ForceInit);
+		if (GetVisibleEntityBoundsForFocus(Actor, ActorBounds))
 		{
 			CombinedBounds += ActorBounds;
+			if (!FirstValidActor)
+			{
+				FirstValidActor = Actor;
+			}
 		}
 	}
 
@@ -131,6 +135,73 @@ bool AGS_ModePawnBase::FocusActors(const TArray<AActor*>& Actors, float ScreenRa
 
 	FlyTo(BoundsCenter, TargetPitch, TargetYaw, RequiredSpringArmLength, InterpSpeed);
 	return true;
+}
+
+bool AGS_ModePawnBase::GetVisibleEntityBoundsForFocus(const AActor* Actor, FBox& OutBounds)
+{
+	OutBounds = FBox(EForceInit::ForceInit);
+	if (!IsValid(Actor))
+	{
+		return false;
+	}
+
+	TArray<AActor*> ActorsToProcess;
+	ActorsToProcess.Reserve(1);
+	ActorsToProcess.Add(const_cast<AActor*>(Actor));
+
+	// 密集库生成器的 ScopeVolumeCube 就是用户看到的作用范围；优先使用它，
+	// 避免把附着货架或其它组件混入后导致聚焦范围与可视体积不一致。
+	TInlineComponentArray<UStaticMeshComponent*> StaticMeshComponents;
+	Actor->GetComponents(StaticMeshComponents);
+	for (const UStaticMeshComponent* StaticMeshComponent : StaticMeshComponents)
+	{
+		if (IsValid(StaticMeshComponent)
+			&& StaticMeshComponent->IsRegistered()
+			&& StaticMeshComponent->IsVisible() != 0
+			&& StaticMeshComponent->GetStaticMesh()
+			&& StaticMeshComponent->GetName().Equals(TEXT("ScopeVolumeCube"), ESearchCase::IgnoreCase))
+		{
+			OutBounds = StaticMeshComponent->Bounds.GetBox();
+			return OutBounds.IsValid != 0;
+		}
+	}
+
+	// 生成器通常把货架挂在自身下面，聚焦时需要把这些实际模型一起纳入。
+	Actor->GetAttachedActors(ActorsToProcess, false, true);
+	TSet<const AActor*> ProcessedActors;
+	for (const AActor* ChildActor : ActorsToProcess)
+	{
+		if (!IsValid(ChildActor) || ProcessedActors.Contains(ChildActor))
+		{
+			continue;
+		}
+		ProcessedActors.Add(ChildActor);
+
+		TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;
+		ChildActor->GetComponents(PrimitiveComponents);
+		for (const UPrimitiveComponent* Component : PrimitiveComponents)
+		{
+			if (!IsValid(Component) || !Component->IsRegistered() || Component->IsVisible() == 0)
+			{
+				continue;
+			}
+
+			// 这些组件是交互或说明性辅助对象，不代表生成器实际可视模型范围。
+			if (Component->IsA<UShapeComponent>()
+				|| Component->IsA<ULineBatchComponent>()
+				|| Component->IsA<UTextRenderComponent>())
+			{
+				continue;
+			}
+
+			const FBox ComponentBounds = Component->Bounds.GetBox();
+			if (ComponentBounds.IsValid)
+			{
+				OutBounds += ComponentBounds;
+			}
+		}
+	}
+	return OutBounds.IsValid != 0;
 }
 
 bool AGS_ModePawnBase::SyncCameraViewFromModePawn(AGS_ModePawnBase* SourcePawn)

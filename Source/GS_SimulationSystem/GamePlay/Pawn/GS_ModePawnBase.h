@@ -61,6 +61,8 @@ protected:
 	virtual void ApplyViewState(const FVector& WorldLocation, float Pitch, float Yaw, float SpringArmLength);
 	virtual bool ApplyCameraViewForSeamlessSwitch(const FVector& CameraWorldLocation, const FRotator& CameraWorldRotation, float SourceSpringArmLength);
 	static float GetActorYawByFocusDirection(const AActor* Actor, EGSFocusYawDirection FocusYawDirection);
+	/** 获取 Actor 及其附着层级中可见实体组件的合并世界包围盒。 */
+	static bool GetVisibleEntityBoundsForFocus(const AActor* Actor, FBox& OutBounds);
 	void StopFlyTo();
 	bool IsFlyToActive() const;
 	FVector CalculatePawnLocationForCameraView(const FVector& CameraWorldLocation, const FRotator& ViewRotation, float SpringArmLength) const;

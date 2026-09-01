@@ -246,7 +246,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_DenseWarehouseShelfGenerator_ParamInfo : pub
 		
 		PropertyNameMap.Add(TEXT("DenseShelfTitleDisplaySide"), TEXT("标牌生成类型"));
 		PropertyNameMap.Add(TEXT("DenseShelfFootDisplaySide"), TEXT("货架支脚类型"));
-		
+		PropertyNameMap.Add(TEXT("FootHeight"), TEXT("支脚高度"));
 	}
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	FString BindMapCode_ReadOnly = TEXT("无");
@@ -277,5 +277,7 @@ struct GS_SIMULATIONSYSTEM_API FGSS_DenseWarehouseShelfGenerator_ParamInfo : pub
 	ESWP_ShelfTitleDisplaySide DenseShelfTitleDisplaySide = ESWP_ShelfTitleDisplaySide::Both;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
 	ESWP_ShelfFootDisplaySide DenseShelfFootDisplaySide = ESWP_ShelfFootDisplaySide::Bottom;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GSS_ActorEditorParam")
+	float FootHeight = 100.0f;
 	
 };
