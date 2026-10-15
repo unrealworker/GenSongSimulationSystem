@@ -1,0 +1,12 @@
+
+
+# NexusCodeGraph managed ignores: start
+# Skips generated and vendored folders that are slow to parse and noisy in project graphs.
+**/Binaries/**
+**/Intermediate/**
+**/Saved/**
+**/DerivedDataCache/**
+**/.vs/**
+**/Source/ThirdParty/**
+**/ThirdParty/**
+# NexusCodeGraph managed ignores: end
